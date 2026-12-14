@@ -8,20 +8,30 @@ Everything we write is C#, published with Native AOT and full trimming. `ffmpeg`
 
 - [x] Solution with `Streamit.Engine`, `Streamit.Cli` and `Streamit.Desktop`
 - [x] Empty CLI and desktop app publish with AOT without warnings on Linux
+- [x] `Streamit.Tests` with MSTest, Shouldly and code coverage (100% of engine lines)
 - [ ] CI on Windows, Linux and macOS runners (Native AOT builds on the target system)
 
 ## Milestone 1: Prove continuous playback
 
-- [ ] Feed several files into one long-running `ffmpeg` stream, switching files without a reconnect
+- [x] Feed several files into one long-running `ffmpeg` stream, switching files without a reconnect
+- [x] Local test output over UDP, playable in VLC
+- [ ] RTMP destination for Twitch and YouTube
 - [ ] Test on real Twitch and YouTube test streams
 
 **Done when:** transitions don't disconnect or desync over many loops. If this fails, the fallback is re-encoding live, which costs much more CPU or GPU.
 
+Locally this works: timestamps stay continuous across switches and loops. Without re-encoding, every file must share the same codec, resolution and frame rate.
+
 ## Milestone 2: Engine
 
-- [ ] Check each file with `ffprobe`
+- [x] Read each file's length with `ffprobe` and skip files that can't be read
+- [x] Keep playing when one file fails
+- [x] Optional video bitrate, re-encoded live
+- [ ] Fixed output resolution, so re-encoded videos don't all take the first file's size
+- [ ] Check each file's format with `ffprobe`
 - [ ] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds (720p preset for slower uploads, hardware encoding if available)
 - [ ] Cache converted files
+- [x] Folder source: every video file (`.mp4`, `.mkv`, `.mov`, `.webm` and other common formats), in name order, looping forever
 - [ ] Playlist that can change while live, with shuffle
 - [ ] Watchdog that restarts a stopped or stalled stream, waiting longer after each failure
 
@@ -29,6 +39,7 @@ Everything we write is C#, published with Native AOT and full trimming. `ffmpeg`
 
 ## Milestone 3: Server CLI
 
+- [x] Early CLI for testing: video folder, `--port`, `--bitrate`, Ctrl+C to stop
 - [ ] `init`, `prepare`, `run`, `status`, `skip`, `stop`, `service install`
 - [ ] `status`, `skip` and `stop` talk to the running stream over a local Unix socket
 - [ ] One config file, watched video folder, logs to standard output
