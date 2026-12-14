@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="ROADMAP.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Streamit.Cli/Streamit.Cli.csproj" />
+    <Project Path="src/Streamit.Desktop/Streamit.Desktop.csproj" />
+    <Project Path="src/Streamit.Engine/Streamit.Engine.csproj" />
+  </Folder>
+</Solution>
