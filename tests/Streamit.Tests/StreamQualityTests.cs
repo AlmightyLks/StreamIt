@@ -153,7 +153,9 @@ public sealed class StreamQualityTests : IDisposable
         samples.Count.ShouldBeGreaterThan(10);
         var speed = Slope(samples);
         TestContext.WriteLine($"Measured speed: {speed:F3}x from {samples.Count} samples");
-        speed.ShouldBeInRange(0.95, 1.05, $"Stream time should advance as fast as the clock, not {speed:F2}x");
+        // Not tighter: after a hiccup on a busy machine, ffmpeg catches up at 1.05x by design. Running
+        // ahead at each file switch, the bug this guards against, measured 1.5x.
+        speed.ShouldBeInRange(0.9, 1.1, $"Stream time should advance as fast as the clock, not {speed:F2}x");
     }
 
     /// <summary>
