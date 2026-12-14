@@ -10,7 +10,7 @@ Everything we write is C#, published with Native AOT and full trimming. `ffmpeg`
 - [x] Empty CLI and desktop app publish with AOT without warnings on Linux
 - [x] `Streamit.Tests` with MSTest, Shouldly and code coverage (100% of engine lines)
 - [x] Fast test suite, so it can run on every change (about 6 seconds for all tests). Streaming tests run at 8x speed and stop as soon as the output has what they check, not after a fixed time; only the speed test runs in real time. Keep it this fast as tests are added.
-- [ ] CI on Windows, Linux and macOS runners (Native AOT builds on the target system): Linux and Windows pass, macOS has not completed a run yet
+- [x] CI on Windows and Linux runners (Native AOT builds on the target system)
 
 ## Milestone 1: Prove continuous playback
 
@@ -68,6 +68,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 ## Milestone 5: First release
 
 - [ ] Check the license terms of the bundled `ffmpeg` build
+- [ ] CI on macOS runners too, for a tested macOS build (left out of CI for now: GitHub's Apple Silicon runners are short on capacity, and jobs often never get a machine)
 - [ ] Desktop installers (Windows tested first), server binary, Docker image
 - [ ] Short guide for each version, covering:
   - Upload use (about 2 TB a month at 6 Mbps) and disk use (about 2.7 GB per hour of video)
