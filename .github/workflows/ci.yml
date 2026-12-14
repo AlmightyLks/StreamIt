@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    # Native AOT only builds for the system it runs on, so each platform gets its own runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            rid: linux-x64
+          - name: Windows
+            os: windows-latest
+            rid: win-x64
+          - name: macOS
+            os: macos-latest
+            rid: osx-arm64
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install ffmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg --yes --no-progress
+
+      - name: Install ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+
+      - name: Build
+        run: dotnet build Streamit.slnx --configuration Release
+
+      - name: Test
+        run: >-
+          dotnet test --solution Streamit.slnx --configuration Release --no-build
+          --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
+
+      - name: Publish CLI (Native AOT)
+        run: dotnet publish src/Streamit.Cli --configuration Release --runtime ${{ matrix.rid }} --output publish/cli
+
+      - name: Publish desktop app (Native AOT)
+        run: dotnet publish src/Streamit.Desktop --configuration Release --runtime ${{ matrix.rid }} --output publish/desktop
+
+      - name: Upload coverage
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: TestResults/coverage.cobertura.xml
+          retention-days: 14
+
+      - name: Upload apps
+        uses: actions/upload-artifact@v7
+        with:
+          name: streamit-${{ matrix.rid }}
+          path: |
+            publish/
+            !publish/**/*.dbg
+            !publish/**/*.pdb
+          retention-days: 14

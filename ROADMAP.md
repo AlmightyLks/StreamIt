@@ -9,7 +9,7 @@ Everything we write is C#, published with Native AOT and full trimming. `ffmpeg`
 - [x] Solution with `Streamit.Engine`, `Streamit.Cli` and `Streamit.Desktop`
 - [x] Empty CLI and desktop app publish with AOT without warnings on Linux
 - [x] `Streamit.Tests` with MSTest, Shouldly and code coverage (100% of engine lines)
-- [ ] CI on Windows, Linux and macOS runners (Native AOT builds on the target system)
+- [ ] CI on Windows, Linux and macOS runners (Native AOT builds on the target system): workflow added, not yet run on GitHub
 
 ## Milestone 1: Prove continuous playback
 
