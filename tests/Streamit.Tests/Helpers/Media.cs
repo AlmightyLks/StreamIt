@@ -32,6 +32,31 @@ internal static class Media
     }
 
     /// <summary>
+    /// Decode time and size in bytes of every video packet, in file order.
+    /// </summary>
+    public static async Task<(double Time, int Bytes)[]> GetPacketSizesAsync(string path, CancellationToken ct)
+    {
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                  // Only log errors
+                "-select_streams", "v",                         // Video only
+                "-show_entries", "packet=dts_time,size",        // Each packet's decode time and size
+                "-of", "default=noprint_wrappers=1",            // One key=value per line, in every ffprobe version
+                path,                                           // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        // Lines come in pairs per packet, in ffprobe's own order: dts_time, then size.
+        var values = Lines(result.StandardOutput).Select(line => line.Split('=', 2)).Where(pair => pair.Length == 2).ToArray();
+        return [.. values.Chunk(2)
+            .Where(pair => pair is [["dts_time", var time], ["size", _]] && time != "N/A")
+            .Select(pair => (
+                double.Parse(pair[0][1], CultureInfo.InvariantCulture),
+                int.Parse(pair[1][1], CultureInfo.InvariantCulture)))];
+    }
+
+    /// <summary>
     /// A checksum of every decoded video frame, in display order. Equal checksums mean identical pictures.
     /// </summary>
     public static async Task<string[]> GetFrameChecksumsAsync(string path, CancellationToken ct)

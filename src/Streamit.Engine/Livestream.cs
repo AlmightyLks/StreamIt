@@ -56,8 +56,10 @@ public class Livestream
             "-preset", "veryfast",                          // Trade a little quality for low CPU use
             "-pix_fmt", "yuv420p",                          // Colour format every player supports
             "-b:v", $"{kbps}k",                             // Target bitrate
+            "-minrate", $"{kbps}k",                         // Never go below it
             "-maxrate", $"{kbps}k",                         // Never go above it
-            "-bufsize", $"{kbps * 2}k",                     // Rate-control window of 2 seconds
+            "-bufsize", $"{kbps}k",                         // Rate-control window of 1 second, so the rate stays steady
+            "-x264-params", "nal-hrd=cbr:force-cfr=1",      // True constant bitrate, padding calm scenes, as Twitch and YouTube ask
             "-force_key_frames", "expr:gte(t,n_forced*2)",  // Keyframe every 2 seconds, as YouTube asks
         ]
         : [

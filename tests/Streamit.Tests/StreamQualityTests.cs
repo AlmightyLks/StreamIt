@@ -20,6 +20,9 @@ public sealed class StreamQualityTests : IDisposable
     // Clips like the ones that trouble YouTube: different sizes and keyframes over 2 seconds apart.
     private static readonly TempFolder MixedClips = new();
 
+    // A still picture: the calmest content, where anything but true constant bitrate drops far below the target.
+    private static readonly TempFolder StillClips = new();
+
     private static bool _hasFfmpeg;
 
     private readonly TempFolder _folder = new();
@@ -35,7 +38,8 @@ public sealed class StreamQualityTests : IDisposable
             TestVideos.TryCreateAsync(Clips.PathTo("a.mp4"), 1.5, ct, pattern: "testsrc2"),
             TestVideos.TryCreateAsync(Clips.PathTo("b.mp4"), 1.5, ct, pattern: "testsrc"),
             TestVideos.TryCreateAsync(MixedClips.PathTo("a.mp4"), 2.5, ct, size: "320x240", keyframeSeconds: 4),
-            TestVideos.TryCreateAsync(MixedClips.PathTo("b.mp4"), 2.5, ct, pattern: "testsrc", size: "480x272", keyframeSeconds: 4));
+            TestVideos.TryCreateAsync(MixedClips.PathTo("b.mp4"), 2.5, ct, pattern: "testsrc", size: "480x272", keyframeSeconds: 4),
+            TestVideos.TryCreateAsync(StillClips.PathTo("still.mp4"), 2, ct, pattern: "color"));
         _hasFfmpeg = created.All(ok => ok);
     }
 
@@ -44,6 +48,7 @@ public sealed class StreamQualityTests : IDisposable
     {
         Clips.Dispose();
         MixedClips.Dispose();
+        StillClips.Dispose();
     }
 
     [TestInitialize]
@@ -101,6 +106,28 @@ public sealed class StreamQualityTests : IDisposable
         var keyframes = frames.Where(f => f.IsKeyframe).Select(f => f.Time).Order().ToArray();
         foreach (var (previous, next) in keyframes.Zip(keyframes.Skip(1)))
             (next - previous).ShouldBeLessThanOrEqualTo(2.05, $"Keyframes too far apart after {previous:F2}s; YouTube wants 2 seconds");
+    }
+
+    [TestMethod]
+    public async Task Consistency_ReencodedStream_HoldsConstantBitrateEvenWhenStill()
+    {
+        const int kbps = 300;
+        await StreamAsync(StillClips.Path, streamSeconds: 7, new() { VideoBitrateKbps = kbps });
+
+        var packets = await Media.GetPacketSizesAsync(Output, TestContext.CancellationToken);
+        var start = packets.Min(p => p.Time);
+
+        // Bits per 2-second window, one keyframe each; the first and last windows may be partly cut off.
+        var windows = packets
+            .GroupBy(p => (int)((p.Time - start) / 2))
+            .OrderBy(window => window.Key)
+            .Select(window => window.Sum(p => p.Bytes) * 8 / 2.0 / 1000)
+            .ToArray()[1..^1];
+
+        TestContext.WriteLine($"kbit/s per 2-second window: {string.Join(", ", windows.Select(w => w.ToString("F0")))}");
+        windows.Length.ShouldBeGreaterThanOrEqualTo(2);
+        foreach (var rate in windows)
+            rate.ShouldBe(kbps, tolerance: kbps * 0.1, "Each window should carry the set bitrate, padded if the picture is still");
     }
 
     /// <summary>

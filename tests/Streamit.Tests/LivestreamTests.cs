@@ -16,20 +16,21 @@ public sealed class LivestreamTests
     }
 
     [TestMethod]
-    public void GetVideoArguments_WithBitrate_ReencodesAtThatBitrate()
+    public void GetVideoArguments_WithBitrate_ReencodesAtConstantBitrate()
     {
         CreateLivestream(videoBitrateKbps: 2500).GetVideoArguments()
             .ShouldBe([
                 "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                "-b:v", "2500k", "-maxrate", "2500k", "-bufsize", "5000k",
+                "-b:v", "2500k", "-minrate", "2500k", "-maxrate", "2500k", "-bufsize", "2500k",
+                "-x264-params", "nal-hrd=cbr:force-cfr=1",
                 "-force_key_frames", "expr:gte(t,n_forced*2)",
             ]);
     }
 
     [TestMethod]
-    [DataRow(1, "2k")]
-    [DataRow(6000, "12000k")]
-    public void GetVideoArguments_BufferIsTwiceTheBitrate(int kbps, string expectedBuffer)
+    [DataRow(1, "1k")]
+    [DataRow(6000, "6000k")]
+    public void GetVideoArguments_BufferIsOneSecond(int kbps, string expectedBuffer)
     {
         var arguments = CreateLivestream(kbps).GetVideoArguments().ToList();
 
