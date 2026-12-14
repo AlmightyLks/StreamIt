@@ -9,31 +9,54 @@ Everything we write is C#, published with Native AOT and full trimming. `ffmpeg`
 - [x] Solution with `Streamit.Engine`, `Streamit.Cli` and `Streamit.Desktop`
 - [x] Empty CLI and desktop app publish with AOT without warnings on Linux
 - [x] `Streamit.Tests` with MSTest, Shouldly and code coverage (100% of engine lines)
-- [x] Fast test suite, so it can run on every change (about 6 seconds for all tests). Streaming tests run at 8x speed and stop as soon as the output has what they check, not after a fixed time; only the speed test runs in real time. Keep it this fast as tests are added.
+- [x] Fast test suite, so it can run on every change (about 6 seconds for all tests). Keep it this fast as tests are added.
+  - Streaming tests run at 8x speed, through an internal read rate that only tests change; the app always streams at 1x
+  - Tests stop as soon as the output has what they check, not after a fixed time, with a 30-second cap so a broken stream fails instead of hanging
+  - Only the speed test runs in real time
+  - The test file destination writes every packet at once, like a network destination; otherwise `ffmpeg` writes files in 256 KB blocks and short tests see nothing
 - [x] CI on Windows and Linux runners (Native AOT builds on the target system)
+  - Tests run on both systems, with each system's own `ffmpeg` (Ubuntu ships an older one than Arch), which has already caught differences between builds
+  - macOS moved to the first release, see Milestone 5
 
 ## Milestone 1: Prove continuous playback
 
 - [x] Feed several files into one long-running `ffmpeg` stream, switching files without a reconnect
 - [x] Local test output over UDP, playable in VLC
-- [x] RTMP destination, with a YouTube preset over encrypted RTMPS and the stream key masked in logs
-- [x] Stream quality tests: every frame arrives unchanged and in order; audio and video stay continuous and together; re-encoded output has one size and a keyframe every 2 seconds; stream time advances at real-time speed across file switches
-- [x] Pacing on one clock in the sender, so the stream no longer runs ahead by about half a second at each file switch
-- [x] Each file placed by its real timestamps per stream, so audio and video no longer overlap at switches ("Non-monotonic DTS")
-- [ ] Twitch preset
-- [ ] Test on real Twitch and YouTube test streams
+- [x] RTMP destination, with presets for YouTube and Twitch
+  - YouTube over encrypted RTMPS (`rtmps://a.rtmps.youtube.com:443/live2`)
+  - Twitch to the nearest ingest server (`rtmp://live.twitch.tv/app`), over plain RTMP: Twitch documents no encrypted address
+  - The stream key is masked as `****` in every log line, since `ffmpeg` prints the full address on errors, and destinations print without it
+- [x] Pacing on one clock, in the sender
+  - Before, each file paced itself and started with a burst, so the stream ran ahead by about half a second per file switch (1.5x speed with short files)
+  - Feeders now fill the pipe as fast as it takes; the sender sends at real time
+- [x] Each file placed by its real timestamps, per stream
+  - Decoding can start before zero (B-frames, audio priming) and audio can end past the container's length, so placing files by length made them overlap ("Non-monotonic DTS")
+  - The next file starts as early as possible without any of its streams overlapping the previous file's
+  - Short files (up to 30 seconds) are read in full; long ones only at their start and end, in two separate `ffprobe` calls, because several ranges in one call aren't read on Windows
+- [x] Stream quality tests
+  - Integrity: every frame arrives unchanged and in order, compared by checksum
+  - Consistency: audio and video stay continuous and together; re-encoded output has one size, a keyframe every 2 seconds, and the set bitrate even on a still picture
+  - Speed: stream time advances at real-time speed across file switches, measured as a line fitted through about 20 samples so single-sample jitter can't make it flaky
+- [ ] Test on real Twitch and YouTube streams
+  - First tests ran on both, before the pacing, timestamp and bitrate fixes: YouTube reported poor stream health, and Twitch was stable but flagged the bitrate as too high
+  - Retest with the fixes and `--bitrate 6000`
 
 **Done when:** transitions don't disconnect or desync over many loops. If this fails, the fallback is re-encoding live, which costs much more CPU or GPU.
 
-Locally this works: timestamps stay continuous across switches and loops. Without re-encoding, every file must share the same codec, resolution and frame rate, and YouTube also needs a keyframe at least every 4 seconds; files that break this make YouTube report poor stream health.
+Locally this works: timestamps stay continuous across switches and loops. Without re-encoding, every file must share the same codec, resolution and frame rate, YouTube needs a keyframe at least every 4 seconds, and Twitch caps most channels at about 6000 kbit/s; files that break this make the platforms report poor stream health.
 
 ## Milestone 2: Engine
 
 - [x] Read each file's length with `ffprobe` and skip files that can't be read
 - [x] Keep playing when one file fails
-- [x] Optional video bitrate, re-encoded live
+- [x] Optional video bitrate, re-encoded live at a constant bitrate (CBR)
+  - Twitch and YouTube both ask for CBR, and their stream health checks expect it
+  - A capped bitrate dropped to a fraction of the target on calm scenes (0.4 of 6 Mbit/s on a still picture); CBR pads them instead
+  - Downside: upload stays at the full rate even for still pictures (about 2 TB a month at 6 Mbit/s)
+  - Keyframe every 2 seconds, rate-control window of 1 second
 - [ ] Fixed output resolution, so re-encoded videos don't all take the first file's size
-- [ ] Check each file's format with `ffprobe`, and warn about files YouTube won't take as they are (keyframes over 4 seconds apart, a different resolution)
+- [ ] Check each file's format with `ffprobe`, and warn about files the platforms won't take as they are
+  - Keyframes over 4 seconds apart, a different resolution, a bitrate over Twitch's cap
 - [ ] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds (720p preset for slower uploads, hardware encoding if available)
 - [ ] Cache converted files
 - [x] Folder source: every video file (`.mp4`, `.mkv`, `.mov`, `.webm` and other common formats), in name order, looping forever
@@ -42,13 +65,19 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 **Done when:** the stream survives a dropped network connection.
 
+`ffmpeg` processes are tied to Streamit only through pipes, so they exit with it however it stops, even when it is killed hard (checked by hand on Linux).
+
 ## Milestone 3: Server CLI
 
 - [x] Early CLI for testing: video folder, `--port`, `--bitrate`, Ctrl+C to stop
+- [x] Stream key from an option or an environment variable
+  - `--youtube-key` or `STREAMIT_YOUTUBE_KEY`, `--twitch-key` or `STREAMIT_TWITCH_KEY`
+  - An option wins over the environment; a key for both platforms stops with an error instead of guessing
+  - Variables are read when streaming starts, not as default values, so `--help` never prints a key
+- [ ] Stream key from an owner-only file
 - [ ] `init`, `prepare`, `run`, `status`, `skip`, `stop`, `service install`
 - [ ] `status`, `skip` and `stop` talk to the running stream over a local Unix socket
 - [ ] One config file, watched video folder, logs to standard output
-- [ ] Stream key from an environment variable or an owner-only file
 - [ ] Planned restart before Twitch's 48-hour limit
 - [ ] Docker image
 
@@ -68,10 +97,12 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 ## Milestone 5: First release
 
 - [ ] Check the license terms of the bundled `ffmpeg` build
-- [ ] CI on macOS runners too, for a tested macOS build (left out of CI for now: GitHub's Apple Silicon runners are short on capacity, and jobs often never get a machine)
+- [ ] CI on macOS runners too, for a tested macOS build
+  - Left out of CI for now: GitHub's Apple Silicon runners are short on capacity, and jobs often never got a machine
+  - Intel Macs aren't a way around it: they have even fewer machines, and GitHub retires them in 2027
 - [ ] Desktop installers (Windows tested first), server binary, Docker image
 - [ ] Short guide for each version, covering:
-  - Upload use (about 2 TB a month at 6 Mbps) and disk use (about 2.7 GB per hour of video)
+  - Upload use (about 2 TB a month at 6 Mbps, whatever is on screen, because of constant bitrate) and disk use (about 2.7 GB per hour of video)
   - Running `prepare` on a stronger PC for a small VPS
   - Platform rules: Twitch Affiliates and Partners are expected to stream mostly live, and repetitive loops can put YouTube monetization at risk
 
