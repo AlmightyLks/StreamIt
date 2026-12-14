@@ -9,18 +9,23 @@ Everything we write is C#, published with Native AOT and full trimming. `ffmpeg`
 - [x] Solution with `Streamit.Engine`, `Streamit.Cli` and `Streamit.Desktop`
 - [x] Empty CLI and desktop app publish with AOT without warnings on Linux
 - [x] `Streamit.Tests` with MSTest, Shouldly and code coverage (100% of engine lines)
-- [ ] CI on Windows, Linux and macOS runners (Native AOT builds on the target system): workflow added, not yet run on GitHub
+- [x] Fast test suite, so it can run on every change (about 6 seconds for all tests). Streaming tests run at 8x speed and stop as soon as the output has what they check, not after a fixed time; only the speed test runs in real time. Keep it this fast as tests are added.
+- [ ] CI on Windows, Linux and macOS runners (Native AOT builds on the target system): Linux and Windows pass, macOS has not completed a run yet
 
 ## Milestone 1: Prove continuous playback
 
 - [x] Feed several files into one long-running `ffmpeg` stream, switching files without a reconnect
 - [x] Local test output over UDP, playable in VLC
-- [ ] RTMP destination for Twitch and YouTube
+- [x] RTMP destination, with a YouTube preset over encrypted RTMPS and the stream key masked in logs
+- [x] Stream quality tests: every frame arrives unchanged and in order; audio and video stay continuous and together; re-encoded output has one size and a keyframe every 2 seconds; stream time advances at real-time speed across file switches
+- [x] Pacing on one clock in the sender, so the stream no longer runs ahead by about half a second at each file switch
+- [x] Each file placed by its real timestamps per stream, so audio and video no longer overlap at switches ("Non-monotonic DTS")
+- [ ] Twitch preset
 - [ ] Test on real Twitch and YouTube test streams
 
 **Done when:** transitions don't disconnect or desync over many loops. If this fails, the fallback is re-encoding live, which costs much more CPU or GPU.
 
-Locally this works: timestamps stay continuous across switches and loops. Without re-encoding, every file must share the same codec, resolution and frame rate.
+Locally this works: timestamps stay continuous across switches and loops. Without re-encoding, every file must share the same codec, resolution and frame rate, and YouTube also needs a keyframe at least every 4 seconds; files that break this make YouTube report poor stream health.
 
 ## Milestone 2: Engine
 
@@ -28,7 +33,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [x] Keep playing when one file fails
 - [x] Optional video bitrate, re-encoded live
 - [ ] Fixed output resolution, so re-encoded videos don't all take the first file's size
-- [ ] Check each file's format with `ffprobe`
+- [ ] Check each file's format with `ffprobe`, and warn about files YouTube won't take as they are (keyframes over 4 seconds apart, a different resolution)
 - [ ] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds (720p preset for slower uploads, hardware encoding if available)
 - [ ] Cache converted files
 - [x] Folder source: every video file (`.mp4`, `.mkv`, `.mov`, `.webm` and other common formats), in name order, looping forever
