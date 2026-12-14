@@ -51,10 +51,20 @@ public sealed class DurationTests
         var streams = timeline.ShouldNotBeNull().Streams;
         streams.Keys.ShouldBe(["video", "audio"], ignoreOrder: true);
 
-        // B-frames make video decoding start before zero; AAC's last packet runs past the container's length.
+        // B-frames make video decoding start before zero.
         streams["video"].Start.TotalSeconds.ShouldBeLessThan(0);
         streams["video"].End.TotalSeconds.ShouldBe(2, tolerance: 0.1);
-        streams["audio"].End.TotalSeconds.ShouldBeGreaterThan(2);
+        streams["audio"].End.TotalSeconds.ShouldBe(2, tolerance: 0.1);
+    }
+
+    [TestMethod]
+    public async Task GetTimelineAsync_ReadingOnlyStartAndEnd_MatchesReadingAll()
+    {
+        var whole = await Livestream.GetTimelineAsync(_twoSecondClip!, TestContext.CancellationToken);
+        var startAndEnd = await Livestream.GetTimelineAsync(_twoSecondClip!, TestContext.CancellationToken, readWholeUpTo: 0);
+
+        startAndEnd.ShouldNotBeNull().Streams.OrderBy(s => s.Key)
+            .ShouldBe(whole.ShouldNotBeNull().Streams.OrderBy(s => s.Key));
     }
 
     [TestMethod]

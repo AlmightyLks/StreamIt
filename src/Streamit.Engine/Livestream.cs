@@ -88,29 +88,25 @@ public class Livestream
     /// </summary>
     internal sealed record Timeline(IReadOnlyDictionary<string, (TimeSpan Start, TimeSpan End)> Streams);
 
-    internal static async Task<Timeline?> GetTimelineAsync(string video, CancellationToken ct)
+    /// <param name="readWholeUpTo">Videos up to this long are read in full; longer ones only at their start and end.</param>
+    internal static async Task<Timeline?> GetTimelineAsync(string video, CancellationToken ct, double readWholeUpTo = 30)
     {
         if (await GetDurationAsync(video, ct) is not { } duration)
             return null;
 
+        // Long videos: only the first 100 packets and the last 10 seconds, so they stay quick to inspect.
+        // Two separate calls, because several ranges in one call aren't read on every system.
         var tail = Math.Max(0, duration.TotalSeconds - 10).ToString("F3", CultureInfo.InvariantCulture);
+        string[][] ranges = duration.TotalSeconds <= readWholeUpTo
+            ? [[]]
+            : [["-read_intervals", "%+#100"], ["-read_intervals", $"{tail}%"]];
 
-        var result = await Cli.Wrap("ffprobe")
-            .WithArguments([
-                "-v", "error",                                  // Only log errors
-                "-read_intervals", $"%+#100,{tail}%",           // The first 100 packets and the last 10 seconds, so long videos stay quick
-                "-show_entries",
-                "packet=stream_index,dts_time,duration_time:stream=index,codec_type", // Each packet's stream, decode time and length; each stream's kind
-                "-of", "compact",                               // One line per packet or stream, as key=value pairs
-                video,                                          // File to inspect
-            ])
-            .WithValidation(CommandResultValidation.None)
-            .ExecuteBufferedAsync(ct);
+        var output = string.Concat(await Task.WhenAll(ranges.Select(range => ProbePacketsAsync(video, range, ct))));
 
         var kinds = new Dictionary<string, string>();               // Stream index to kind
         var spans = new Dictionary<string, (double Start, double End)>(); // Stream index to span
 
-        foreach (var line in result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var fields = line.Split('|').Skip(1)
                 .Select(field => field.Split('=', 2))
@@ -138,6 +134,26 @@ public class Livestream
                 group => (TimeSpan.FromSeconds(group.Min(s => s.Start)), TimeSpan.FromSeconds(group.Max(s => s.End))));
 
         return streams.Count > 0 ? new Timeline(streams) : null;
+    }
+
+    /// <summary>
+    /// Lists each packet's stream, decode time and length, and each stream's kind, as ffprobe's compact output.
+    /// </summary>
+    private static async Task<string> ProbePacketsAsync(string video, string[] range, CancellationToken ct)
+    {
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                  // Only log errors
+                .. range,                                       // Which part of the file to read; all of it when empty
+                "-show_entries",
+                "packet=stream_index,dts_time,duration_time:stream=index,codec_type", // Each packet's stream, decode time and length; each stream's kind
+                "-of", "compact",                               // One line per packet or stream, as key=value pairs
+                video,                                          // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        return result.StandardOutput;
     }
 
     /// <summary>
