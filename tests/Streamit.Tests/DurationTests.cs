@@ -44,6 +44,24 @@ public sealed class DurationTests
     }
 
     [TestMethod]
+    public async Task GetTimelineAsync_Video_CoversEveryPacketOfEachStream()
+    {
+        var timeline = await Livestream.GetTimelineAsync(_twoSecondClip!, TestContext.CancellationToken);
+
+        var streams = timeline.ShouldNotBeNull().Streams;
+        streams.Keys.ShouldBe(["video", "audio"], ignoreOrder: true);
+
+        // B-frames make video decoding start before zero; AAC's last packet runs past the container's length.
+        streams["video"].Start.TotalSeconds.ShouldBeLessThan(0);
+        streams["video"].End.TotalSeconds.ShouldBe(2, tolerance: 0.1);
+        streams["audio"].End.TotalSeconds.ShouldBeGreaterThan(2);
+    }
+
+    [TestMethod]
+    public async Task GetTimelineAsync_MissingFile_ReturnsNull() =>
+        (await Livestream.GetTimelineAsync(Folder.PathTo("missing.mp4"), TestContext.CancellationToken)).ShouldBeNull();
+
+    [TestMethod]
     public async Task GetDurationAsync_MissingFile_ReturnsNull() =>
         (await Livestream.GetDurationAsync(Folder.PathTo("missing.mp4"), TestContext.CancellationToken)).ShouldBeNull();
 

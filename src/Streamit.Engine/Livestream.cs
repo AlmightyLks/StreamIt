@@ -15,6 +15,11 @@ public class Livestream
     public Action<string>? Log { get; set; }
 
     /// <summary>
+    /// How fast to send, as a multiple of real time. Only tests change it, to run quicker.
+    /// </summary>
+    internal double ReadRate { get; init; } = 1;
+
+    /// <summary>
     /// Streams the source's videos to the destination, looping until cancelled.
     /// One sender ffmpeg stays connected; each video is fed into it in turn.
     /// </summary>
@@ -26,6 +31,7 @@ public class Livestream
             .WithArguments([
                 "-hide_banner",                         // Skip the version banner
                 "-loglevel", "warning",                 // Only log warnings and errors
+                "-readrate", ReadRate.ToString(CultureInfo.InvariantCulture), // Send at real-time speed, on one clock for the whole stream
                 "-f", "mpegts",                         // Input is MPEG-TS
                 "-i", "pipe:0",                         // Read it from standard input, written by the feeders
                 .. GetVideoArguments(),                 // Copy or re-encode the video
@@ -76,11 +82,70 @@ public class Livestream
     }
 
     /// <summary>
+    /// For each kind of stream in a video (video, audio, ...), the span its packets cover: from the first
+    /// decode time, which can be below zero (B-frames, audio priming), to the end of the last packet,
+    /// which can be past the container's length.
+    /// </summary>
+    internal sealed record Timeline(IReadOnlyDictionary<string, (TimeSpan Start, TimeSpan End)> Streams);
+
+    internal static async Task<Timeline?> GetTimelineAsync(string video, CancellationToken ct)
+    {
+        if (await GetDurationAsync(video, ct) is not { } duration)
+            return null;
+
+        var tail = Math.Max(0, duration.TotalSeconds - 10).ToString("F3", CultureInfo.InvariantCulture);
+
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                  // Only log errors
+                "-read_intervals", $"%+#100,{tail}%",           // The first 100 packets and the last 10 seconds, so long videos stay quick
+                "-show_entries",
+                "packet=stream_index,dts_time,duration_time:stream=index,codec_type", // Each packet's stream, decode time and length; each stream's kind
+                "-of", "compact",                               // One line per packet or stream, as key=value pairs
+                video,                                          // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        var kinds = new Dictionary<string, string>();               // Stream index to kind
+        var spans = new Dictionary<string, (double Start, double End)>(); // Stream index to span
+
+        foreach (var line in result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var fields = line.Split('|').Skip(1)
+                .Select(field => field.Split('=', 2))
+                .Where(pair => pair.Length == 2)
+                .ToDictionary(pair => pair[0], pair => pair[1]);
+
+            if (line.StartsWith("stream|") && fields.TryGetValue("index", out var index) && fields.TryGetValue("codec_type", out var kind))
+                kinds[index] = kind;
+            else if (line.StartsWith("packet|")
+                && fields.TryGetValue("stream_index", out var stream)
+                && double.TryParse(fields.GetValueOrDefault("dts_time"), CultureInfo.InvariantCulture, out var dts))
+            {
+                var end = dts + (double.TryParse(fields.GetValueOrDefault("duration_time"), CultureInfo.InvariantCulture, out var length) ? length : 0);
+                spans[stream] = spans.TryGetValue(stream, out var span)
+                    ? (Math.Min(span.Start, dts), Math.Max(span.End, end))
+                    : (dts, end);
+            }
+        }
+
+        var streams = spans
+            .Where(span => kinds.ContainsKey(span.Key))
+            .GroupBy(span => kinds[span.Key], span => span.Value)
+            .ToDictionary(
+                group => group.Key,
+                group => (TimeSpan.FromSeconds(group.Min(s => s.Start)), TimeSpan.FromSeconds(group.Max(s => s.End))));
+
+        return streams.Count > 0 ? new Timeline(streams) : null;
+    }
+
+    /// <summary>
     /// Plays the playlist into the sender again and again. Returns false if no video can be played.
     /// </summary>
     private async Task<bool> FeedAsync(Stream sender, CancellationToken ct)
     {
-        var offset = TimeSpan.Zero;
+        var ends = new Dictionary<string, TimeSpan>(); // Where each kind of stream has got to
 
         while (!ct.IsCancellationRequested)
         {
@@ -88,14 +153,18 @@ public class Livestream
 
             await foreach (var video in Source.GetVideosAsync(ct))
             {
-                if (await GetDurationAsync(video, ct) is not { } duration)
+                if (await GetTimelineAsync(video, ct) is not { } timeline)
                 {
                     Write($"Skipping {video}: could not read its duration.");
                     continue;
                 }
 
+                // Start as early as possible without any of its streams overlapping the previous video's.
+                var offset = timeline.Streams.Max(stream => ends.GetValueOrDefault(stream.Key) - stream.Value.Start);
                 await PlayAsync(video, offset, sender, ct);
-                offset += duration;
+
+                foreach (var (kind, span) in timeline.Streams)
+                    ends[kind] = offset + span.End;
                 playedAny = true;
             }
 
@@ -123,7 +192,6 @@ public class Livestream
                 "-hide_banner",                             // Skip the version banner
                 "-loglevel", "error",                       // Only log errors
                 "-nostdin",                                 // Don't read keyboard input
-                "-re",                                      // Read at real-time speed
                 "-i", video,                                // The video to play
                 "-c", "copy",                               // Pass video and audio through unchanged
                 "-output_ts_offset", offset.TotalSeconds.ToString("F6", CultureInfo.InvariantCulture), // Continue the timeline where the last video ended
