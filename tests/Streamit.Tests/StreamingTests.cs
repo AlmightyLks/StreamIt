@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using CliWrap;
 using CliWrap.Buffered;
@@ -140,6 +142,58 @@ public sealed class StreamingTests : IDisposable
         source.Loops.ShouldBe(1);
     }
 
+    [TestMethod]
+    public async Task StartAsync_ToRtmpServer_DeliversVideoAndAudio()
+    {
+        var port = GetFreePort();
+        var received = _folder.PathTo("received.flv");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+
+        // A local ffmpeg plays the RTMP server and saves what arrives.
+        var server = Cli.Wrap("ffmpeg")
+            .WithArguments([
+                "-v", "error",                                      // Only log errors
+                "-y",                                               // Overwrite the file if it exists
+                "-listen", "1",                                     // Wait for one sender to connect
+                "-i", $"rtmp://127.0.0.1:{port}/live/test-key",     // Address the sender streams to
+                "-c", "copy",                                       // Save it unchanged
+                received,                                           // Output file
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteAsync(timeout.Token);
+        await Task.Delay(500, TestContext.CancellationToken);
+
+        await RunAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(5),
+            destination: new RtmpDestination($"rtmp://127.0.0.1:{port}/live", "test-key"));
+        await server;
+
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                      // Only log errors
+                "-show_entries", "stream=codec_name",               // Print each stream's codec
+                "-of", "default=noprint_wrappers=1:nokey=1",        // One bare name per line
+                received,                                           // File to inspect
+            ])
+            .ExecuteBufferedAsync(TestContext.CancellationToken);
+        result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ShouldBe(["h264", "aac"], ignoreOrder: true);
+        (await GetVideoTimestampsAsync(received)).Length.ShouldBeGreaterThan(60);
+    }
+
+    [TestMethod]
+    public async Task StartAsync_RtmpServerUnreachable_HidesStreamKey()
+    {
+        var log = new ConcurrentQueue<string>();
+        var destination = new RtmpDestination($"rtmp://127.0.0.1:{GetFreePort()}/live", "secret-key");
+
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            RunAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(10), destination: destination, log: log.Enqueue));
+
+        log.ShouldContain(line => line.StartsWith("Sender: ") && line.Contains("/live/****"));
+        log.ShouldNotContain(line => line.Contains("secret-key"));
+    }
+
     /// <summary>
     /// Streams into <see cref="Output"/> for <paramref name="duration"/> and returns what was logged.
     /// </summary>
@@ -155,12 +209,13 @@ public sealed class StreamingTests : IDisposable
         TimeSpan duration,
         LivestreamSettings? settings = null,
         string? output = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        LivestreamDestination? destination = null)
     {
         var livestream = new Livestream
         {
             Source = source,
-            Destination = new FileDestination(output ?? Output),
+            Destination = destination ?? new FileDestination(output ?? Output),
             Settings = settings ?? new(),
             Log = log,
         };
@@ -192,6 +247,13 @@ public sealed class StreamingTests : IDisposable
         return [.. result.StandardOutput
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(line => double.Parse(line, CultureInfo.InvariantCulture))];
+    }
+
+    private static int GetFreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private static void ShouldBeContinuous(double[] timestamps)

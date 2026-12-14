@@ -33,7 +33,7 @@ public class Livestream
                 .. Destination.GetOutputArguments(),    // Where the stream goes
             ])
             .WithStandardInputPipe(PipeSource.Create(async (input, ct) => hasVideos = await FeedAsync(input, ct)))
-            .WithStandardErrorPipe(PipeTarget.ToDelegate(line => Log?.Invoke($"Sender: {line}")))
+            .WithStandardErrorPipe(PipeTarget.ToDelegate(line => Write($"Sender: {line}")))
             .WithValidation(CommandResultValidation.None)
             .ExecuteAsync(cancellationToken);
 
@@ -41,6 +41,8 @@ public class Livestream
         if (result.ExitCode != 0 && hasVideos)
             throw new InvalidOperationException($"The sender ffmpeg exited with code {result.ExitCode}.");
     }
+
+    private void Write(string message) => Log?.Invoke(Destination.Redact(message));
 
     internal IEnumerable<string> GetVideoArguments() => Settings.VideoBitrateKbps is { } kbps
         ? [
@@ -88,7 +90,7 @@ public class Livestream
             {
                 if (await GetDurationAsync(video, ct) is not { } duration)
                 {
-                    Log?.Invoke($"Skipping {video}: could not read its duration.");
+                    Write($"Skipping {video}: could not read its duration.");
                     continue;
                 }
 
@@ -99,7 +101,7 @@ public class Livestream
 
             if (!playedAny)
             {
-                Log?.Invoke("No playable videos found.");
+                Write("No playable videos found.");
                 return false;
             }
         }
@@ -113,7 +115,7 @@ public class Livestream
     /// </summary>
     private async Task PlayAsync(string video, TimeSpan offset, Stream sender, CancellationToken ct)
     {
-        Log?.Invoke($"Playing {video} at {offset:hh\\:mm\\:ss}");
+        Write($"Playing {video} at {offset:hh\\:mm\\:ss}");
         var errors = new StringBuilder();
 
         var result = await Cli.Wrap("ffmpeg")
@@ -135,6 +137,6 @@ public class Livestream
             .ExecuteAsync(ct);
 
         if (result.ExitCode != 0)
-            Log?.Invoke($"Feeder for {video} exited with code {result.ExitCode}: {errors.ToString().Trim()}");
+            Write($"Feeder for {video} exited with code {result.ExitCode}: {errors.ToString().Trim()}");
     }
 }

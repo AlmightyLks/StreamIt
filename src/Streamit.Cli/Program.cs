@@ -3,6 +3,8 @@ using Streamit.Engine;
 using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
 
+const string YouTubeKeyVariable = "STREAMIT_YOUTUBE_KEY";
+
 var folderArgument = new Argument<string>("folder")
 {
     Description = "Folder of videos to stream",
@@ -12,6 +14,11 @@ var portOption = new Option<int>("--port")
 {
     Description = "Local UDP port to stream to",
     DefaultValueFactory = _ => 1234,
+};
+ 
+var youTubeKeyOption = new Option<string?>("--youtube-key")
+{
+    Description = $"Stream to YouTube with this stream key instead of to the local port. Can also come from {YouTubeKeyVariable}",
 };
 
 var bitrateOption = new Option<int?>("--bitrate")
@@ -31,15 +38,25 @@ var rootCommand = new RootCommand("Streams a folder of videos as one continuous 
 {
     folderArgument,
     portOption,
+    youTubeKeyOption,
     bitrateOption,
 };
 
 rootCommand.SetAction(async (parseResult, cancellationToken) =>
 {
+    // Read the variable here, not as a default value, so --help never prints the key.
+    var youTubeKey = parseResult.GetValue(youTubeKeyOption) ?? Environment.GetEnvironmentVariable(YouTubeKeyVariable);
+
+    LivestreamDestination destination = string.IsNullOrWhiteSpace(youTubeKey)
+        ? new LocalDestination(parseResult.GetValue(portOption))
+        : new YouTubeDestination(youTubeKey.Trim());
+
+    Console.WriteLine($"Streaming to {destination}");
+
     var livestream = new Livestream
     {
         Source = new FolderSource(parseResult.GetValue(folderArgument)!),
-        Destination = new LocalDestination(parseResult.GetValue(portOption)),
+        Destination = destination,
         Settings = new LivestreamSettings
         {
             VideoBitrateKbps = parseResult.GetValue(bitrateOption),
