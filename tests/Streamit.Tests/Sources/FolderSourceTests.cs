@@ -1,0 +1,126 @@
+using Shouldly;
+using Streamit.Engine.Sources;
+using Streamit.Tests.Helpers;
+
+namespace Streamit.Tests.Sources;
+
+[TestClass]
+public sealed class FolderSourceTests : IDisposable
+{
+    private readonly TempFolder _folder = new();
+
+    public TestContext TestContext { get; set; } = null!;
+
+    public void Dispose() => _folder.Dispose();
+
+    [TestMethod]
+    public async Task GetVideosAsync_ReturnsMp4FilesInOrdinalOrder()
+    {
+        var b = CreateFile("b.mp4");
+        var a = CreateFile("a.mp4");
+        var upper = CreateFile("Z.mp4");
+
+        (await ListVideosAsync()).ShouldBe([upper, a, b]);
+    }
+
+    [TestMethod]
+    public async Task GetVideosAsync_IncludesSubfolders()
+    {
+        var top = CreateFile("top.mp4");
+        var nested = CreateFile(Path.Combine("season 1", "episode.mp4"));
+
+        (await ListVideosAsync()).ShouldBe([nested, top], ignoreOrder: true);
+    }
+
+    [TestMethod]
+    public async Task GetVideosAsync_IncludesEveryVideoFormat()
+    {
+        string[] videos = [.. FolderSource.VideoExtensions.Select(extension => CreateFile($"video{extension}"))];
+
+        (await ListVideosAsync()).ShouldBe(videos, ignoreOrder: true);
+    }
+
+    [TestMethod]
+    [DataRow("clip.MKV")]
+    [DataRow("clip.Mp4")]
+    public async Task GetVideosAsync_IgnoresExtensionCase(string name)
+    {
+        var video = CreateFile(name);
+
+        (await ListVideosAsync()).ShouldBe([video]);
+    }
+
+    [TestMethod]
+    public async Task GetVideosAsync_IgnoresOtherFileTypes()
+    {
+        var video = CreateFile("video.mkv");
+        CreateFile("notes.txt");
+        CreateFile("cover.jpg");
+        CreateFile("subtitles.srt");
+        CreateFile("no extension");
+        CreateFile("mp4");
+
+        (await ListVideosAsync()).ShouldBe([video]);
+    }
+
+    [TestMethod]
+    public async Task GetVideosAsync_EmptyFolder_ReturnsNothing() =>
+        (await ListVideosAsync()).ShouldBeEmpty();
+
+    [TestMethod]
+    public async Task GetVideosAsync_MissingFolder_Throws() =>
+        await Should.ThrowAsync<DirectoryNotFoundException>(async () =>
+            await ListVideosAsync(Path.Combine(_folder.Path, "does-not-exist")));
+
+    [TestMethod]
+    public async Task GetVideosAsync_CancelledToken_Throws()
+    {
+        CreateFile("video.mp4");
+        var token = new CancellationToken(canceled: true);
+
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+            await new FolderSource(_folder.Path).GetVideosAsync(token).ToListAsync());
+    }
+
+    [TestMethod]
+    public async Task GetVideosAsync_CancelledViaWithCancellation_Throws()
+    {
+        CreateFile("video.mp4");
+        var token = new CancellationToken(canceled: true);
+
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var _ in new FolderSource(_folder.Path).GetVideosAsync().WithCancellation(token))
+            {
+            }
+        });
+    }
+
+    [TestMethod]
+    public async Task GetVideosAsync_CallerStopsEarly_ReturnsFirstVideo()
+    {
+        var first = CreateFile("a.mp4");
+        CreateFile("b.mp4");
+
+        var received = await new FolderSource(_folder.Path).GetVideosAsync(TestContext.CancellationToken)
+            .FirstAsync(TestContext.CancellationToken);
+
+        received.ShouldBe(first);
+    }
+
+    [TestMethod]
+    public void Path_IsTheFolderPassedIn() =>
+        new FolderSource(_folder.Path).Path.ShouldBe(_folder.Path);
+
+    private async Task<List<string>> ListVideosAsync(string? folder = null) =>
+        await new FolderSource(folder ?? _folder.Path)
+            .GetVideosAsync(TestContext.CancellationToken)
+            .ToListAsync(TestContext.CancellationToken);
+
+    private string CreateFile(string relativePath)
+    {
+        var path = _folder.PathTo(relativePath);
+        File.WriteAllBytes(path, []);
+        return path;
+    }
+}
