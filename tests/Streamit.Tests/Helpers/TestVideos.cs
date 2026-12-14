@@ -7,9 +7,16 @@ namespace Streamit.Tests.Helpers;
 internal static class TestVideos
 {
     /// <summary>
-    /// Creates a short H.264 video with AAC audio. Returns false when ffmpeg isn't installed.
+    /// Creates a short 30 fps H.264 video with AAC audio. Returns false when ffmpeg isn't installed.
+    /// Different <paramref name="pattern"/>s give clips whose frames can be told apart.
     /// </summary>
-    public static async Task<bool> TryCreateAsync(string path, double seconds, CancellationToken ct)
+    public static async Task<bool> TryCreateAsync(
+        string path,
+        double seconds,
+        CancellationToken ct,
+        string pattern = "testsrc2",
+        string size = "320x240",
+        int keyframeSeconds = 1)
     {
         var length = seconds.ToString(CultureInfo.InvariantCulture);
 
@@ -20,12 +27,12 @@ internal static class TestVideos
                     "-v", "error",                  // Only log errors
                     "-y",                           // Overwrite the file if it exists
                     "-f", "lavfi",                  // Generated input: a moving test picture
-                    "-i", $"testsrc2=size=320x240:rate=30:duration={length}",
+                    "-i", $"{pattern}=size={size}:rate=30:duration={length}",
                     "-f", "lavfi",                  // Generated input: a sine tone
                     "-i", $"sine=frequency=440:sample_rate=48000:duration={length}",
                     "-c:v", "libx264",              // H.264 video
                     "-pix_fmt", "yuv420p",          // Common colour format
-                    "-g", "30",                     // Keyframe every second
+                    "-g", $"{keyframeSeconds * 30}",    // Keyframe every this many frames
                     "-c:a", "aac",                  // AAC audio
                     "-ac", "2",                     // Stereo
                     path,                           // Output file

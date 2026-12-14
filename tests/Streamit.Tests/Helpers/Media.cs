@@ -1,0 +1,85 @@
+using System.Globalization;
+using CliWrap;
+using CliWrap.Buffered;
+
+namespace Streamit.Tests.Helpers;
+
+/// <summary>
+/// Reads what a stream or video file contains, using ffprobe and ffmpeg.
+/// </summary>
+internal static class Media
+{
+    /// <summary>
+    /// Decode times of every packet of one stream type ("v" or "a"), in file order.
+    /// Works on a file that is still being written.
+    /// </summary>
+    public static async Task<double[]> GetPacketTimesAsync(string path, string streamType, CancellationToken ct)
+    {
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                  // Only log errors
+                "-select_streams", streamType,                  // Video or audio only
+                "-show_entries", "packet=dts_time",             // Print each packet's decode time
+                "-of", "default=noprint_wrappers=1:nokey=1",    // One bare number per line, in every ffprobe version
+                path,                                           // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        return [.. Lines(result.StandardOutput)
+            .Where(line => line != "N/A")
+            .Select(line => double.Parse(line, CultureInfo.InvariantCulture))];
+    }
+
+    /// <summary>
+    /// A checksum of every decoded video frame, in display order. Equal checksums mean identical pictures.
+    /// </summary>
+    public static async Task<string[]> GetFrameChecksumsAsync(string path, CancellationToken ct)
+    {
+        var result = await Cli.Wrap("ffmpeg")
+            .WithArguments([
+                "-v", "quiet",                  // The cut-off end of a stopped stream may not decode; that's expected
+                "-i", path,                     // File to inspect
+                "-map", "0:v:0",                // First video stream only
+                "-fps_mode", "passthrough",     // Every decoded frame exactly once, none dropped or repeated
+                "-f", "framemd5",               // One checksum line per frame
+                "-",                            // To standard output
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        return [.. Lines(result.StandardOutput)
+            .Where(line => !line.StartsWith('#'))
+            .Select(line => line.Split(',')[^1].Trim())];
+    }
+
+    /// <summary>
+    /// Width, height and whether it is a keyframe, for every decoded video frame.
+    /// </summary>
+    public static async Task<(int Width, int Height, bool IsKeyframe, double Time)[]> GetFramesAsync(string path, CancellationToken ct)
+    {
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                          // Only log errors
+                "-select_streams", "v",                                 // Video only
+                "-show_entries", "frame=width,height,key_frame,pts_time", // Size, keyframe flag and time of each frame
+                "-of", "csv=p=0",                                       // Comma-separated values
+                path,                                                   // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        // Field order follows ffprobe's own order: key_frame, pts_time, width, height.
+        return [.. Lines(result.StandardOutput)
+            .Select(line => line.Split(',', StringSplitOptions.TrimEntries))
+            .Where(fields => fields.Length >= 4 && fields[1] != "N/A")
+            .Select(fields => (
+                int.Parse(fields[2], CultureInfo.InvariantCulture),
+                int.Parse(fields[3], CultureInfo.InvariantCulture),
+                fields[0] == "1",
+                double.Parse(fields[1], CultureInfo.InvariantCulture)))];
+    }
+
+    private static string[] Lines(string text) =>
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+}

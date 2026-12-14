@@ -1,0 +1,186 @@
+using System.Diagnostics;
+using Shouldly;
+using Streamit.Engine;
+using Streamit.Engine.Sources;
+using Streamit.Tests.Helpers;
+
+namespace Streamit.Tests;
+
+/// <summary>
+/// Checks what a viewer actually receives: every frame intact, timestamps and format consistent,
+/// and the stream advancing at real-time speed. Each test streams for real with ffmpeg into a file.
+/// </summary>
+[TestClass]
+[TestCategory("RequiresFfmpeg")]
+public sealed class StreamQualityTests : IDisposable
+{
+    // Two short clips with different test patterns, so their frames can be told apart.
+    private static readonly TempFolder Clips = new();
+
+    // Clips like the ones that trouble YouTube: different sizes and keyframes over 2 seconds apart.
+    private static readonly TempFolder MixedClips = new();
+
+    private static bool _hasFfmpeg;
+
+    private readonly TempFolder _folder = new();
+    private string Output => _folder.PathTo("out.ts");
+
+    public TestContext TestContext { get; set; } = null!;
+
+    [ClassInitialize]
+    public static async Task CreateClips(TestContext context)
+    {
+        var ct = context.CancellationToken;
+        bool[] created = await Task.WhenAll(
+            TestVideos.TryCreateAsync(Clips.PathTo("a.mp4"), 1.5, ct, pattern: "testsrc2"),
+            TestVideos.TryCreateAsync(Clips.PathTo("b.mp4"), 1.5, ct, pattern: "testsrc"),
+            TestVideos.TryCreateAsync(MixedClips.PathTo("a.mp4"), 2.5, ct, size: "320x240", keyframeSeconds: 4),
+            TestVideos.TryCreateAsync(MixedClips.PathTo("b.mp4"), 2.5, ct, pattern: "testsrc", size: "480x272", keyframeSeconds: 4));
+        _hasFfmpeg = created.All(ok => ok);
+    }
+
+    [ClassCleanup]
+    public static void DeleteClips()
+    {
+        Clips.Dispose();
+        MixedClips.Dispose();
+    }
+
+    [TestInitialize]
+    public void RequireFfmpeg()
+    {
+        if (!_hasFfmpeg)
+            Assert.Inconclusive("ffmpeg is not installed.");
+    }
+
+    public void Dispose() => _folder.Dispose();
+
+    [TestMethod]
+    public async Task Integrity_CopiedStream_HasEveryFrameUnchangedAndInOrder()
+    {
+        string[] a = await Media.GetFrameChecksumsAsync(Clips.PathTo("a.mp4"), TestContext.CancellationToken);
+        string[] b = await Media.GetFrameChecksumsAsync(Clips.PathTo("b.mp4"), TestContext.CancellationToken);
+        a.ShouldNotBe(b);
+
+        await StreamAsync(Clips.Path, streamSeconds: 4);
+
+        // The stream is cut off when it stops, so its last frames may be missing or broken.
+        var received = (await Media.GetFrameChecksumsAsync(Output, TestContext.CancellationToken)).SkipLast(2).ToArray();
+        received.Length.ShouldBeGreaterThan(a.Length + b.Length, "The stream should cover more than one pass");
+
+        var expected = Enumerable.Repeat<string[]>([.. a, .. b], 1 + received.Length / (a.Length + b.Length)).SelectMany(x => x);
+        foreach (var (frame, (got, want)) in received.Zip(expected).Index())
+            got.ShouldBe(want, $"Frame {frame} was dropped, repeated or changed");
+    }
+
+    [TestMethod]
+    public async Task Consistency_AudioAndVideo_StayContinuousAndTogether()
+    {
+        await StreamAsync(Clips.Path, streamSeconds: 4);
+
+        var video = await Media.GetPacketTimesAsync(Output, "v", TestContext.CancellationToken);
+        var audio = await Media.GetPacketTimesAsync(Output, "a", TestContext.CancellationToken);
+        audio.Length.ShouldBeGreaterThan(100);
+
+        ShouldBeContinuous(video, "Video");
+        ShouldBeContinuous(audio, "Audio");
+        Math.Abs(audio.Min() - video.Min()).ShouldBeLessThan(0.1, "Audio and video should start together");
+        Math.Abs(audio.Max() - video.Max()).ShouldBeLessThan(0.5, "Audio and video should end together");
+    }
+
+    [TestMethod]
+    public async Task Consistency_ReencodedStream_HasOneSizeAndKeyframesEvery2Seconds()
+    {
+        await StreamAsync(MixedClips.Path, streamSeconds: 3.5, new() { VideoBitrateKbps = 300 });
+
+        var frames = await Media.GetFramesAsync(Output, TestContext.CancellationToken);
+        (frames.Max(f => f.Time) - frames.Min(f => f.Time)).ShouldBeGreaterThan(3, "The stream should reach into the second clip");
+
+        frames.Select(f => (f.Width, f.Height)).Distinct().ShouldHaveSingleItem("Every frame should have the same size");
+
+        var keyframes = frames.Where(f => f.IsKeyframe).Select(f => f.Time).Order().ToArray();
+        foreach (var (previous, next) in keyframes.Zip(keyframes.Skip(1)))
+            (next - previous).ShouldBeLessThanOrEqualTo(2.05, $"Keyframes too far apart after {previous:F2}s; YouTube wants 2 seconds");
+    }
+
+    /// <summary>
+    /// Measures how fast stream time advances against the clock over several file switches.
+    /// It samples the stream every poll and fits a line through the samples, so the jitter of any one
+    /// sample averages out, and a slow start can't skew it. This is the one test that streams at real-time speed.
+    /// </summary>
+    [TestMethod]
+    public async Task Speed_Stream_AdvancesAtRealTimeAcrossFileSwitches()
+    {
+        var samples = new List<(double Clock, double Stream)>();
+
+        // Start sampling once the stream has settled, then sample for 3 seconds: two file switches.
+        await TestStream.RunUntilAsync(NewLivestream(Clips.Path, new(), readRate: 1), async () =>
+        {
+            if (samples.Count == 0 && !await TestStream.HasStreamTimeAsync(Output, 1, TestContext.CancellationToken))
+                return false;
+
+            samples.Add(await SampleAsync());
+            return samples[^1].Clock - samples[0].Clock >= 3;
+        }, TestContext.CancellationToken);
+
+        samples.Count.ShouldBeGreaterThan(10);
+        var speed = Slope(samples);
+        TestContext.WriteLine($"Measured speed: {speed:F3}x from {samples.Count} samples");
+        speed.ShouldBeInRange(0.95, 1.05, $"Stream time should advance as fast as the clock, not {speed:F2}x");
+    }
+
+    /// <summary>
+    /// Least-squares slope: how much stream time passes per second of clock time.
+    /// </summary>
+    private static double Slope(List<(double Clock, double Stream)> samples)
+    {
+        var clock = samples.Average(s => s.Clock);
+        var stream = samples.Average(s => s.Stream);
+        return samples.Sum(s => (s.Clock - clock) * (s.Stream - stream)) / samples.Sum(s => (s.Clock - clock) * (s.Clock - clock));
+    }
+
+    /// <summary>
+    /// Stream time of the newest video packet, with the clock time it was read at.
+    /// </summary>
+    private async Task<(double Clock, double Stream)> SampleAsync()
+    {
+        var before = Stopwatch.GetTimestamp();
+        var times = await Media.GetPacketTimesAsync(Output, "v", TestContext.CancellationToken);
+        var after = Stopwatch.GetTimestamp();
+
+        var clock = (before + after) / 2.0 / Stopwatch.Frequency;
+        return (clock, times.Max());
+    }
+
+    /// <summary>
+    /// Streams into <see cref="Output"/> until it holds this many seconds of video.
+    /// </summary>
+    private Task StreamAsync(string folder, double streamSeconds, LivestreamSettings? settings = null) =>
+        TestStream.RunUntilAsync(
+            NewLivestream(folder, settings ?? new(), TestStream.Rate),
+            () => TestStream.HasStreamTimeAsync(Output, streamSeconds, TestContext.CancellationToken),
+            TestContext.CancellationToken);
+
+    /// <summary>
+    /// The engine's log goes to the test output, to explain any failure.
+    /// </summary>
+    private Livestream NewLivestream(string folder, LivestreamSettings settings, double readRate) => new()
+    {
+        Source = new FolderSource(folder),
+        Destination = new FileDestination(Output),
+        Settings = settings,
+        Log = TestContext.WriteLine,
+        ReadRate = readRate,
+    };
+
+    private static void ShouldBeContinuous(double[] timestamps, string stream)
+    {
+        timestamps.Length.ShouldBeGreaterThan(1, $"{stream} is missing");
+
+        foreach (var (previous, next) in timestamps.Zip(timestamps.Skip(1)))
+        {
+            (next - previous).ShouldBeGreaterThan(0, $"{stream} timestamp went backwards at {previous:F3}s");
+            (next - previous).ShouldBeLessThan(0.1, $"{stream} has a gap at {previous:F3}s");
+        }
+    }
+}

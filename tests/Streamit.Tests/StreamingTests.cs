@@ -30,9 +30,13 @@ public sealed class StreamingTests : IDisposable
     public TestContext TestContext { get; set; } = null!;
 
     [ClassInitialize]
-    public static async Task CreateClips(TestContext context) =>
-        _hasFfmpeg = await TestVideos.TryCreateAsync(Clips.PathTo("a.mp4"), 1.5, context.CancellationToken)
-            && await TestVideos.TryCreateAsync(Clips.PathTo("b.mp4"), 1.5, context.CancellationToken);
+    public static async Task CreateClips(TestContext context)
+    {
+        bool[] created = await Task.WhenAll(
+            TestVideos.TryCreateAsync(Clips.PathTo("a.mp4"), 1.5, context.CancellationToken),
+            TestVideos.TryCreateAsync(Clips.PathTo("b.mp4"), 1.5, context.CancellationToken));
+        _hasFfmpeg = created.All(ok => ok);
+    }
 
     [ClassCleanup]
     public static void DeleteClips() => Clips.Dispose();
@@ -49,7 +53,7 @@ public sealed class StreamingTests : IDisposable
     [TestMethod]
     public async Task StartAsync_PlaysVideosBackToBackAndLoops()
     {
-        var log = await StreamAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(5.5));
+        var log = await StreamAsync(new FolderSource(Clips.Path), until: _ => OutputReachesAsync(4));
 
         var played = log.Where(line => line.StartsWith("Playing ")).ToList();
         played.Count.ShouldBeGreaterThanOrEqualTo(3);
@@ -65,7 +69,7 @@ public sealed class StreamingTests : IDisposable
     [TestMethod]
     public async Task StartAsync_WithBitrate_ReencodesVideo()
     {
-        await StreamAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(6), new() { VideoBitrateKbps = 300 });
+        await StreamAsync(new FolderSource(Clips.Path), until: _ => OutputReachesAsync(2.5), new() { VideoBitrateKbps = 300 });
 
         var timestamps = await GetVideoTimestampsAsync(Output);
         timestamps.Length.ShouldBeGreaterThan(60);
@@ -78,7 +82,7 @@ public sealed class StreamingTests : IDisposable
         await File.WriteAllTextAsync(_folder.PathTo("videos/a.mp4"), "not a video", TestContext.CancellationToken);
         File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/b.mp4"));
 
-        var log = await StreamAsync(new FolderSource(_folder.PathTo("videos")), TimeSpan.FromSeconds(2.5));
+        var log = await StreamAsync(new FolderSource(_folder.PathTo("videos")), until: log => HasPlayed(log, "b.mp4"));
 
         log.ShouldContain(line => line.StartsWith("Skipping ") && line.Contains("a.mp4"));
         log.ShouldContain(line => line.StartsWith("Playing ") && line.Contains("b.mp4"));
@@ -87,7 +91,7 @@ public sealed class StreamingTests : IDisposable
     [TestMethod]
     public async Task StartAsync_NoVideos_LogsAndStops()
     {
-        var log = await StreamAsync(new FolderSource(_folder.Path), TimeSpan.FromSeconds(10));
+        var log = await StreamAsync(new FolderSource(_folder.Path));
 
         log.ShouldContain("No playable videos found.");
     }
@@ -98,7 +102,7 @@ public sealed class StreamingTests : IDisposable
         await TestVideos.CreateSubtitleOnlyAsync(_folder.PathTo("videos/a.mp4"), TestContext.CancellationToken);
         File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/b.mp4"));
 
-        var log = await StreamAsync(new FolderSource(_folder.PathTo("videos")), TimeSpan.FromSeconds(2.5));
+        var log = await StreamAsync(new FolderSource(_folder.PathTo("videos")), until: log => HasPlayed(log, "b.mp4"));
 
         log.ShouldContain(line => line.StartsWith("Feeder for ") && line.Contains("a.mp4") && line.Contains("exited with code"));
         log.ShouldContain(line => line.StartsWith("Playing ") && line.Contains("b.mp4"));
@@ -110,7 +114,7 @@ public sealed class StreamingTests : IDisposable
         var log = new ConcurrentQueue<string>();
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(() =>
-            RunAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(10), output: UnwritableOutput, log: log.Enqueue));
+            RunAsync(new FolderSource(Clips.Path), output: UnwritableOutput, log: log.Enqueue));
 
         exception.Message.ShouldContain("exited with code");
         log.ShouldContain(line => line.StartsWith("Sender: ") && line.Contains("missing folder"));
@@ -124,10 +128,10 @@ public sealed class StreamingTests : IDisposable
         File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/c.mp4"));
         var empty = Directory.CreateDirectory(_folder.PathTo("empty")).FullName;
 
-        await RunAsync(new FolderSource(_folder.PathTo("videos")), TimeSpan.FromSeconds(2.5));
-        await RunAsync(new FolderSource(empty), TimeSpan.FromSeconds(10));
+        await RunAsync(new FolderSource(_folder.PathTo("videos")), until: () => OutputReachesAsync(0.5));
+        await RunAsync(new FolderSource(empty));
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            RunAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(10), output: UnwritableOutput));
+            RunAsync(new FolderSource(Clips.Path), output: UnwritableOutput));
     }
 
     [TestMethod]
@@ -147,8 +151,8 @@ public sealed class StreamingTests : IDisposable
     {
         var port = GetFreePort();
         var received = _folder.PathTo("received.flv");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        giveUp.CancelAfter(TimeSpan.FromSeconds(30));
 
         // A local ffmpeg plays the RTMP server and saves what arrives.
         var server = Cli.Wrap("ffmpeg")
@@ -158,13 +162,15 @@ public sealed class StreamingTests : IDisposable
                 "-listen", "1",                                     // Wait for one sender to connect
                 "-i", $"rtmp://127.0.0.1:{port}/live/test-key",     // Address the sender streams to
                 "-c", "copy",                                       // Save it unchanged
+                "-flush_packets", "1",                              // Write each packet at once, so the test sees progress
                 received,                                           // Output file
             ])
             .WithValidation(CommandResultValidation.None)
-            .ExecuteAsync(timeout.Token);
+            .ExecuteAsync(giveUp.Token);
         await Task.Delay(500, TestContext.CancellationToken);
 
-        await RunAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(5),
+        await RunAsync(new FolderSource(Clips.Path),
+            until: () => TestStream.HasStreamTimeAsync(received, 2, TestContext.CancellationToken),
             destination: new RtmpDestination($"rtmp://127.0.0.1:{port}/live", "test-key"));
         await server;
 
@@ -188,25 +194,29 @@ public sealed class StreamingTests : IDisposable
         var destination = new RtmpDestination($"rtmp://127.0.0.1:{GetFreePort()}/live", "secret-key");
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            RunAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(10), destination: destination, log: log.Enqueue));
+            RunAsync(new FolderSource(Clips.Path), destination: destination, log: log.Enqueue));
 
         log.ShouldContain(line => line.StartsWith("Sender: ") && line.Contains("/live/****"));
         log.ShouldNotContain(line => line.Contains("secret-key"));
     }
 
     /// <summary>
-    /// Streams into <see cref="Output"/> for <paramref name="duration"/> and returns what was logged.
+    /// Streams into <see cref="Output"/> until <paramref name="until"/> holds for the log so far,
+    /// or until the stream ends by itself, and returns what was logged.
     /// </summary>
-    private async Task<string[]> StreamAsync(LivestreamSource source, TimeSpan duration, LivestreamSettings? settings = null)
+    private async Task<string[]> StreamAsync(
+        LivestreamSource source,
+        Func<IReadOnlyCollection<string>, Task<bool>>? until = null,
+        LivestreamSettings? settings = null)
     {
         var log = new ConcurrentQueue<string>();
-        await RunAsync(source, duration, settings, log: log.Enqueue);
+        await RunAsync(source, until is null ? null : () => until(log), settings, log: log.Enqueue);
         return [.. log];
     }
 
-    private async Task RunAsync(
+    private Task RunAsync(
         LivestreamSource source,
-        TimeSpan duration,
+        Func<Task<bool>>? until = null,
         LivestreamSettings? settings = null,
         string? output = null,
         Action<string>? log = null,
@@ -218,36 +228,20 @@ public sealed class StreamingTests : IDisposable
             Destination = destination ?? new FileDestination(output ?? Output),
             Settings = settings ?? new(),
             Log = log,
+            ReadRate = TestStream.Rate,
         };
 
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-        cts.CancelAfter(duration);
-
-        try
-        {
-            await livestream.StartAsync(cts.Token);
-        }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested)
-        {
-        }
+        return TestStream.RunUntilAsync(livestream, until, TestContext.CancellationToken);
     }
 
-    private async Task<double[]> GetVideoTimestampsAsync(string path)
-    {
-        var result = await Cli.Wrap("ffprobe")
-            .WithArguments([
-                "-v", "error",                                  // Only log errors
-                "-select_streams", "v",                         // Video only
-                "-show_entries", "packet=dts_time",             // Print each packet's decode time
-                "-of", "default=noprint_wrappers=1:nokey=1",    // One bare number per line, in every ffprobe version
-                path,                                           // File to inspect
-            ])
-            .ExecuteBufferedAsync(TestContext.CancellationToken);
+    private Task<bool> OutputReachesAsync(double seconds) =>
+        TestStream.HasStreamTimeAsync(Output, seconds, TestContext.CancellationToken);
 
-        return [.. result.StandardOutput
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(line => double.Parse(line, CultureInfo.InvariantCulture))];
-    }
+    private static Task<bool> HasPlayed(IReadOnlyCollection<string> log, string video) =>
+        Task.FromResult(log.Any(line => line.StartsWith("Playing ") && line.Contains(video)));
+
+    private Task<double[]> GetVideoTimestampsAsync(string path) =>
+        Media.GetPacketTimesAsync(path, "v", TestContext.CancellationToken);
 
     private static int GetFreePort()
     {
@@ -278,15 +272,5 @@ public sealed class StreamingTests : IDisposable
             yield return video;
             await cancellation.CancelAsync();
         }
-    }
-
-    private sealed record FileDestination(string Path) : LivestreamDestination
-    {
-        public override IEnumerable<string> GetOutputArguments() =>
-        [
-            "-f", "mpegts",                         // Write MPEG-TS
-            "-y",                                   // Overwrite the file if it exists
-            Path,                                   // Output file
-        ];
     }
 }
