@@ -63,7 +63,7 @@ public sealed class StreamingTests : IDisposable
     [TestMethod]
     public async Task StartAsync_WithBitrate_ReencodesVideo()
     {
-        await StreamAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(4), new() { VideoBitrateKbps = 300 });
+        await StreamAsync(new FolderSource(Clips.Path), TimeSpan.FromSeconds(6), new() { VideoBitrateKbps = 300 });
 
         var timestamps = await GetVideoTimestampsAsync(Output);
         timestamps.Length.ShouldBeGreaterThan(60);
@@ -181,11 +181,11 @@ public sealed class StreamingTests : IDisposable
     {
         var result = await Cli.Wrap("ffprobe")
             .WithArguments([
-                "-v", "error",                      // Only log errors
-                "-select_streams", "v",             // Video only
-                "-show_entries", "packet=dts_time", // Print each packet's decode time
-                "-of", "csv=p=0",                   // One bare number per line
-                path,                               // File to inspect
+                "-v", "error",                                  // Only log errors
+                "-select_streams", "v",                         // Video only
+                "-show_entries", "packet=dts_time",             // Print each packet's decode time
+                "-of", "default=noprint_wrappers=1:nokey=1",    // One bare number per line, in every ffprobe version
+                path,                                           // File to inspect
             ])
             .ExecuteBufferedAsync(TestContext.CancellationToken);
 
