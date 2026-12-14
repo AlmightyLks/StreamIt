@@ -68,6 +68,16 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Add, remove and reorder queued videos without stopping the stream
   - The engine part; the controls come with the desktop app (Milestone 4), not the CLI
 - [ ] Watchdog that restarts a stopped or stalled stream, waiting longer after each failure
+- [ ] Observability of stream quality, read live while streaming
+  - Packets dropped, bitrate, frame rate and resolution of what is actually sent
+  - CPU and RAM use of Streamit and its `ffmpeg` processes, and how much of the machine they take (current load)
+  - Read from `ffmpeg`'s progress output and the system, so the numbers are what leaves the machine, not the settings
+  - Shown in the CLI's `status` and the desktop app's live view; a basis for the watchdog to spot a struggling stream
+- [ ] Proper logging with Serilog
+  - Structured log events with levels, instead of plain console lines
+  - The engine keeps logging through one hook, so it doesn't depend on Serilog; the CLI and desktop app set Serilog up
+  - Console output for the CLI, plus rolling log files, so a 24/7 stream's history survives restarts
+  - Stream keys stay masked in every log event
 
 **Done when:** the stream survives a dropped network connection.
 
