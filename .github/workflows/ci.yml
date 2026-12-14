@@ -85,3 +85,39 @@ jobs:
             !publish/**/*.dbg
             !publish/**/*.pdb
           retention-days: 14
+
+  # Publishes the engine's line coverage as a badge for the README, after each push to main.
+  # The badge lives on its own "badges" branch, so main's history stays free of bot commits.
+  coverage-badge:
+    name: Coverage badge
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage
+
+      - name: Write badge
+        shell: python
+        run: |
+          import json, xml.etree.ElementTree as ElementTree
+          rate = float(ElementTree.parse("coverage.cobertura.xml").getroot().get("line-rate")) * 100
+          color = "brightgreen" if rate >= 95 else "yellow" if rate >= 80 else "red"
+          badge = {"schemaVersion": 1, "label": "coverage", "message": f"{rate:.0f}%", "color": color}
+          with open("coverage.json", "w") as file:
+              json.dump(badge, file)
+          print(badge)
+
+      - name: Push badge
+        run: |
+          git init --quiet badges && mv coverage.json badges/ && cd badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --quiet --orphan badges
+          git add coverage.json
+          git commit --quiet --message "Update coverage badge"
+          git push --force --quiet "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" badges
