@@ -109,6 +109,29 @@ public sealed class StreamQualityTests : IDisposable
     }
 
     [TestMethod]
+    public async Task Consistency_FixedResolutionAndFrameRate_AppliesToEveryVideo()
+    {
+        // The clips are 320x240 and 480x272 at 30 fps; a wider picture shows the black bars work too.
+        await StreamAsync(MixedClips.Path, streamSeconds: 3.5, new() { VideoBitrateKbps = 300, Resolution = new(640, 360), FrameRate = 24 });
+
+        var frames = await Media.GetFramesAsync(Output, TestContext.CancellationToken);
+        (frames.Max(f => f.Time) - frames.Min(f => f.Time)).ShouldBeGreaterThan(3, "The stream should reach into the second clip");
+
+        frames.Select(f => (f.Width, f.Height)).Distinct().ShouldHaveSingleItem().ShouldBe((640, 360));
+
+        // Every frame sits on the 24 fps grid, and nearly every slot is filled. A slot may stay empty
+        // where one file ends a few milliseconds before the next begins, and at the cut-off end.
+        var times = frames.Select(f => f.Time).Order().ToArray();
+        foreach (var time in times)
+        {
+            var slots = (time - times[0]) * 24;
+            slots.ShouldBe(Math.Round(slots), tolerance: 0.05, $"Frame at {time:F3}s is off the 24 fps grid");
+        }
+
+        ((double)times.Length).ShouldBeGreaterThan((times[^1] - times[0]) * 24 * 0.95, "Almost every 24 fps slot should have a frame");
+    }
+
+    [TestMethod]
     public async Task Consistency_ReencodedStream_HoldsConstantBitrateEvenWhenStill()
     {
         const int kbps = 300;

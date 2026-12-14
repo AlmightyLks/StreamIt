@@ -54,8 +54,11 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - A capped bitrate dropped to a fraction of the target on calm scenes (0.4 of 6 Mbit/s on a still picture); CBR pads them instead
   - Downside: upload stays at the full rate even for still pictures (about 2 TB a month at 6 Mbit/s)
   - Keyframe every 2 seconds, rate-control window of 1 second
-- [ ] Fixed output resolution, so re-encoded videos don't all take the first file's size
-- [ ] Fixed output frame rate, so videos with different frame rates (30 and 60 fps) stream at one steady rate
+- [x] Fixed output resolution and frame rate when re-encoding (`--resolution 1920x1080`, `--fps 30`)
+  - Every video is scaled to fit, keeping its shape, with black bars where it doesn't fill the picture
+  - Frames are dropped or repeated to hold one steady rate, for a mix of 30 and 60 fps files
+  - Both need `--bitrate`: copying the files unchanged can't change their size or rate
+  - Without them, the stream takes the first video's size and frame rate
 - [ ] Check each file's format with `ffprobe`, and warn about files the platforms won't take as they are
   - Keyframes over 4 seconds apart, a different resolution, a bitrate over Twitch's cap
 - [ ] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds (720p preset for slower uploads, hardware encoding if available)

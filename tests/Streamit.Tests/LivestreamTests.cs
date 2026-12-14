@@ -38,6 +38,63 @@ public sealed class LivestreamTests
     }
 
     [TestMethod]
+    public void GetVideoArguments_WithResolutionAndFrameRate_ScalesPadsAndSetsFrameRate()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+        livestream.Settings.Resolution = new VideoSize(1280, 720);
+        livestream.Settings.FrameRate = 30;
+
+        livestream.GetVideoArguments().TakeLast(2).ShouldBe([
+            "-vf",
+            "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+        ]);
+    }
+
+    [TestMethod]
+    public void GetVideoArguments_FrameRateOnly_OnlySetsFrameRate()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+        livestream.Settings.FrameRate = 60;
+
+        livestream.GetVideoArguments().TakeLast(2).ShouldBe(["-vf", "fps=60"]);
+    }
+
+    [TestMethod]
+    public void GetVideoArguments_NoBitrate_IgnoresResolutionAndFrameRate()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: null);
+        livestream.Settings.Resolution = new VideoSize(1280, 720);
+        livestream.Settings.FrameRate = 30;
+
+        livestream.GetVideoArguments().ShouldBe(["-c:v", "copy"]);
+    }
+
+    [TestMethod]
+    [DataRow("1920x1080", 1920, 1080)]
+    [DataRow("1280X720", 1280, 720)]
+    public void VideoSize_TryParse_ReadsWidthAndHeight(string text, int width, int height)
+    {
+        VideoSize.TryParse(text, out var size).ShouldBeTrue();
+        size.ShouldBe(new VideoSize(width, height));
+        size.ToString().ShouldBe($"{width}x{height}");
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("1920")]
+    [DataRow("1920x1080x3")]
+    [DataRow("0x1080")]
+    [DataRow("-1920x1080")]
+    [DataRow("1921x1080")]
+    [DataRow("1920x1081")]
+    [DataRow("widexhigh")]
+    public void VideoSize_TryParse_RejectsInvalidSizes(string? text)
+    {
+        VideoSize.TryParse(text, out _).ShouldBeFalse();
+    }
+
+    [TestMethod]
     public void GetVideoArguments_ReadsSettingsWhenCalled()
     {
         var livestream = CreateLivestream(videoBitrateKbps: null);

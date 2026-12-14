@@ -7,4 +7,16 @@ public class LivestreamSettings
     /// when null, the files' own video is copied unchanged.
     /// </summary>
     public int? VideoBitrateKbps { get; set; }
+
+    /// <summary>
+    /// Output size when re-encoding. Every video is scaled to fit, keeping its shape, with black bars
+    /// where it doesn't fill the picture. When null, the stream takes the first video's size.
+    /// </summary>
+    public VideoSize? Resolution { get; set; }
+
+    /// <summary>
+    /// Output frames per second when re-encoding, dropping or repeating frames to match.
+    /// When null, the stream takes the first video's frame rate.
+    /// </summary>
+    public int? FrameRate { get; set; }
 }

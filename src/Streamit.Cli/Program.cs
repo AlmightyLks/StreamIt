@@ -40,6 +40,32 @@ var bitrateOption = new Option<int?>("--bitrate")
     },
 };
 
+var resolutionOption = new Option<VideoSize?>("--resolution")
+{
+    Description = "Output size when re-encoding, like 1920x1080. Videos are scaled to fit, with black bars if their shape differs. Needs --bitrate",
+    CustomParser = result =>
+    {
+        if (VideoSize.TryParse(result.Tokens.Single().Value, out var size))
+            return size;
+
+        result.AddError("--resolution must be WIDTHxHEIGHT with even numbers, like 1920x1080.");
+        return null;
+    },
+};
+
+var fpsOption = new Option<int?>("--fps")
+{
+    Description = "Output frames per second when re-encoding, like 30 or 60. Needs --bitrate",
+    CustomParser = result =>
+    {
+        if (int.TryParse(result.Tokens.Single().Value, out var fps) && fps is > 0 and <= 240)
+            return fps;
+
+        result.AddError("--fps must be a whole number from 1 to 240.");
+        return null;
+    },
+};
+
 var rootCommand = new RootCommand("Streams a folder of videos as one continuous livestream")
 {
     folderArgument,
@@ -47,7 +73,16 @@ var rootCommand = new RootCommand("Streams a folder of videos as one continuous 
     youTubeKeyOption,
     twitchKeyOption,
     bitrateOption,
+    resolutionOption,
+    fpsOption,
 };
+
+// Size and frame rate can only change when the video is re-encoded.
+rootCommand.Validators.Add(result =>
+{
+    if (result.GetValue(bitrateOption) is null && (result.GetValue(resolutionOption) is not null || result.GetValue(fpsOption) is not null))
+        result.AddError("--resolution and --fps need --bitrate, because they re-encode the video.");
+});
 
 rootCommand.SetAction(async (parseResult, cancellationToken) =>
 {
@@ -80,6 +115,8 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         Settings = new LivestreamSettings
         {
             VideoBitrateKbps = parseResult.GetValue(bitrateOption),
+            Resolution = parseResult.GetValue(resolutionOption),
+            FrameRate = parseResult.GetValue(fpsOption),
         },
         Log = Console.WriteLine,
     };
