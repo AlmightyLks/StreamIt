@@ -30,6 +30,10 @@ jobs:
           - name: Windows
             os: windows-latest
             rid: win-x64
+          # macOS is off until the first release: GitHub's Apple Silicon runners are short on capacity (see ROADMAP.md).
+          # - name: macOS
+          #   os: macos-latest
+          #   rid: osx-arm64
 
     steps:
       - uses: actions/checkout@v7
@@ -45,6 +49,10 @@ jobs:
       - name: Install ffmpeg (Windows)
         if: runner.os == 'Windows'
         run: choco install ffmpeg --yes --no-progress
+
+      # - name: Install ffmpeg (macOS)
+      #   if: runner.os == 'macOS'
+      #   run: brew install ffmpeg
 
       - name: Build
         run: dotnet build Streamit.slnx --configuration Release
