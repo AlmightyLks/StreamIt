@@ -106,18 +106,25 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         return 1;
     }
 
-    Console.WriteLine($"Streaming to {destination}");
+    var folder = Path.GetFullPath(parseResult.GetValue(folderArgument)!);
+    var settings = new LivestreamSettings
+    {
+        VideoBitrateKbps = parseResult.GetValue(bitrateOption),
+        Resolution = parseResult.GetValue(resolutionOption),
+        FrameRate = parseResult.GetValue(fpsOption),
+    };
+
+    // Everything but the stream key, which the destination leaves out.
+    Console.WriteLine($"Streaming {folder} to {destination}");
+    Console.WriteLine(settings.VideoBitrateKbps is { } kbps
+        ? $"Video: re-encoded at {kbps} kbit/s, {settings.Resolution?.ToString() ?? "first video's size"}, {(settings.FrameRate is { } fps ? $"{fps} fps" : "first video's frame rate")}"
+        : "Video: copied unchanged");
 
     var livestream = new Livestream
     {
-        Source = new FolderSource(parseResult.GetValue(folderArgument)!),
+        Source = new FolderSource(folder),
         Destination = destination,
-        Settings = new LivestreamSettings
-        {
-            VideoBitrateKbps = parseResult.GetValue(bitrateOption),
-            Resolution = parseResult.GetValue(resolutionOption),
-            FrameRate = parseResult.GetValue(fpsOption),
-        },
+        Settings = settings,
         Log = Console.WriteLine,
     };
 
