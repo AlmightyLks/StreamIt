@@ -62,6 +62,8 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [ ] Cache converted files
 - [x] Folder source: every video file (`.mp4`, `.mkv`, `.mov`, `.webm` and other common formats), in name order, looping forever
 - [ ] Playlist that can change while live, with shuffle
+  - Add, remove and reorder queued videos without stopping the stream
+  - The engine part; the controls come with the desktop app (Milestone 4), not the CLI
 - [ ] Watchdog that restarts a stopped or stalled stream, waiting longer after each failure
 
 **Done when:** the stream survives a dropped network connection.
@@ -89,6 +91,8 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [ ] Setup view: platform, stream key, drag and drop, playlist with conversion progress, quality, shuffle, Go live
 - [ ] Live view: preview image, now playing and next, connection health, Skip, Stop
 - [ ] Go live as soon as one video is ready
+- [ ] Playlist editing while live: add videos, remove queued ones and move them around
+  - Only in the desktop app; the CLI keeps streaming a folder
 - [ ] Stream key in the system keychain
 - [ ] Sleep prevention and resume after reboot
 - [ ] Reminder to mark Twitch streams as reruns
