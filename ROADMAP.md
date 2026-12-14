@@ -37,9 +37,9 @@ Everything we write is C#, published with Native AOT and full trimming. `ffmpeg`
   - Integrity: every frame arrives unchanged and in order, compared by checksum
   - Consistency: audio and video stay continuous and together; re-encoded output has one size, a keyframe every 2 seconds, and the set bitrate even on a still picture
   - Speed: stream time advances at real-time speed across file switches, measured as a line fitted through about 20 samples so single-sample jitter can't make it flaky
-- [ ] Test on real Twitch and YouTube streams
+- [x] Test on real Twitch and YouTube streams
   - First tests ran on both, before the pacing, timestamp and bitrate fixes: YouTube reported poor stream health, and Twitch was stable but flagged the bitrate as too high
-  - Retest with the fixes and `--bitrate 6000`
+  - Both work with the fixes
 
 **Done when:** transitions don't disconnect or desync over many loops. If this fails, the fallback is re-encoding live, which costs much more CPU or GPU.
 
@@ -55,6 +55,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Downside: upload stays at the full rate even for still pictures (about 2 TB a month at 6 Mbit/s)
   - Keyframe every 2 seconds, rate-control window of 1 second
 - [ ] Fixed output resolution, so re-encoded videos don't all take the first file's size
+- [ ] Fixed output frame rate, so videos with different frame rates (30 and 60 fps) stream at one steady rate
 - [ ] Check each file's format with `ffprobe`, and warn about files the platforms won't take as they are
   - Keyframes over 4 seconds apart, a different resolution, a bitrate over Twitch's cap
 - [ ] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds (720p preset for slower uploads, hardware encoding if available)
