@@ -4,6 +4,7 @@ using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
 
 const string YouTubeKeyVariable = "STREAMIT_YOUTUBE_KEY";
+const string TwitchKeyVariable = "STREAMIT_TWITCH_KEY";
 
 var folderArgument = new Argument<string>("folder")
 {
@@ -19,6 +20,11 @@ var portOption = new Option<int>("--port")
 var youTubeKeyOption = new Option<string?>("--youtube-key")
 {
     Description = $"Stream to YouTube with this stream key instead of to the local port. Can also come from {YouTubeKeyVariable}",
+};
+
+var twitchKeyOption = new Option<string?>("--twitch-key")
+{
+    Description = $"Stream to Twitch with this stream key instead of to the local port. Can also come from {TwitchKeyVariable}",
 };
 
 var bitrateOption = new Option<int?>("--bitrate")
@@ -39,17 +45,31 @@ var rootCommand = new RootCommand("Streams a folder of videos as one continuous 
     folderArgument,
     portOption,
     youTubeKeyOption,
+    twitchKeyOption,
     bitrateOption,
 };
 
 rootCommand.SetAction(async (parseResult, cancellationToken) =>
 {
-    // Read the variable here, not as a default value, so --help never prints the key.
-    var youTubeKey = parseResult.GetValue(youTubeKeyOption) ?? Environment.GetEnvironmentVariable(YouTubeKeyVariable);
+    // Keys given as options win over the environment. The variables are read here, not as
+    // default values, so --help never prints a key.
+    var keys = (YouTube: Clean(parseResult.GetValue(youTubeKeyOption)), Twitch: Clean(parseResult.GetValue(twitchKeyOption)));
+    if (keys is (null, null))
+        keys = (Clean(Environment.GetEnvironmentVariable(YouTubeKeyVariable)), Clean(Environment.GetEnvironmentVariable(TwitchKeyVariable)));
 
-    LivestreamDestination destination = string.IsNullOrWhiteSpace(youTubeKey)
-        ? new LocalDestination(parseResult.GetValue(portOption))
-        : new YouTubeDestination(youTubeKey.Trim());
+    LivestreamDestination? destination = keys switch
+    {
+        (not null, not null) => null,
+        ({ } youTubeKey, null) => new YouTubeDestination(youTubeKey),
+        (null, { } twitchKey) => new TwitchDestination(twitchKey),
+        _ => new LocalDestination(parseResult.GetValue(portOption)),
+    };
+
+    if (destination is null)
+    {
+        Console.Error.WriteLine("Give a stream key for YouTube or for Twitch, not both.");
+        return 1;
+    }
 
     Console.WriteLine($"Streaming to {destination}");
 
@@ -72,6 +92,10 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
     {
         Console.WriteLine("Stopped.");
     }
+
+    return 0;
+
+    static string? Clean(string? key) => string.IsNullOrWhiteSpace(key) ? null : key.Trim();
 });
 
 return await rootCommand.Parse(args).InvokeAsync();

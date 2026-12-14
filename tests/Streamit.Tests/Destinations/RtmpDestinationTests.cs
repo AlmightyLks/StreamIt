@@ -47,10 +47,21 @@ public sealed class RtmpDestinationTests
     }
 
     [TestMethod]
+    public void Twitch_UsesNearestIngest()
+    {
+        var twitch = new TwitchDestination("live_123");
+
+        twitch.GetOutputArguments().Last().ShouldBe("rtmp://live.twitch.tv/app/live_123");
+        twitch.ToString().ShouldBe("TwitchDestination { Url = rtmp://live.twitch.tv/app }");
+        twitch.Redact("rtmp://live.twitch.tv/app/live_123: refused").ShouldBe("rtmp://live.twitch.tv/app/****: refused");
+    }
+
+    [TestMethod]
     public void Equality_ComparesUrlAndKey()
     {
         new YouTubeDestination("a").ShouldBe(new YouTubeDestination("a"));
         new YouTubeDestination("a").ShouldNotBe(new YouTubeDestination("b"));
+        ((RtmpDestination)new TwitchDestination("a")).ShouldNotBe(new YouTubeDestination("a"));
         new RtmpDestination("rtmp://x", "a").ShouldNotBe(new RtmpDestination("rtmp://y", "a"));
     }
 }
