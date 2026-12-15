@@ -109,15 +109,76 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
-    public async Task StartAsync_SenderFails_Throws()
+    public async Task StartAsync_SenderFails_RestartsWithGrowingWaits()
     {
         var log = new ConcurrentQueue<string>();
 
-        var exception = await Should.ThrowAsync<InvalidOperationException>(() =>
-            RunAsync(new FolderSource(Clips.Path), output: UnwritableOutput, log: log.Enqueue));
+        await RunAsync(new FolderSource(Clips.Path), output: UnwritableOutput, log: log.Enqueue,
+            until: () => Task.FromResult(Restarts(log).Length >= 5));
 
-        exception.Message.ShouldContain("exited with code");
         log.ShouldContain(line => line.StartsWith("Sender: ") && line.Contains("missing folder"));
+        Restarts(log).ShouldAllBe(line => line.StartsWith("The sender ffmpeg exited with code "));
+        Restarts(log).Take(5).Select(line => line[(line.IndexOf("Restarting in ", StringComparison.Ordinal) + 14)..line.IndexOf(" s", line.IndexOf("Restarting in ", StringComparison.Ordinal), StringComparison.Ordinal)])
+            .ShouldBe(["0.05", "0.1", "0.2", "0.2", "0.2"], "Waits double from the first, up to the longest");
+    }
+
+    [TestMethod]
+    public async Task StartAsync_FailsAfterRunningHealthy_WaitsStartOver()
+    {
+        var log = new ConcurrentQueue<string>();
+
+        // Every run counts as healthy here, so no wait ever grows.
+        await RunAsync(new FolderSource(Clips.Path), output: UnwritableOutput, log: log.Enqueue, healthyAfter: TimeSpan.Zero,
+            until: () => Task.FromResult(Restarts(log).Length >= 3));
+
+        Restarts(log).ShouldAllBe(line => line.Contains("Restarting in 0.05 s"));
+    }
+
+    [TestMethod]
+    public async Task StartAsync_ResumePartWayIn_StartsAtTheKeyframeBeforeAndCarriesOn()
+    {
+        // The clips have a keyframe every second, so 1.2 s in starts at 1.0 s and leaves half a second.
+        var log = await StreamAsync(new FolderSource(Clips.Path), _ => OutputReachesAsync(1.2),
+            resume: new ResumePoint(Clips.PathTo("a.mp4"), TimeSpan.FromSeconds(1.2)));
+
+        log[0].ShouldBe($"Playing {Clips.PathTo("a.mp4")} at 00:00:00, from 00:00:01.00");
+        var a = await Media.GetFrameChecksumsAsync(Clips.PathTo("a.mp4"), TestContext.CancellationToken);
+        var b = await Media.GetFrameChecksumsAsync(Clips.PathTo("b.mp4"), TestContext.CancellationToken);
+        // The playlist loops on until the test stops it, further on a busy machine.
+        var expected = a[30..].Concat(Enumerable.Range(0, 50).SelectMany(_ => b.Concat(a)));
+        var received = await Media.GetFrameChecksumsAsync(Output, TestContext.CancellationToken);
+        // The last few frames are left out: stopping the stream can cut them off mid-write.
+        received[..^3].ShouldBe(expected.Take(received.Length - 3), "The stream should start at a.mp4's keyframe at 1 s, then go on with b.mp4");
+        log.ShouldNotContain(line => line.Contains("Non-monotonic"), "The next video must not overlap the resumed one");
+        ShouldBeContinuous(await GetVideoTimestampsAsync(Output));
+    }
+
+    [TestMethod]
+    public async Task StartAsync_ResumeAtTheVeryEnd_GoesOnWithTheNextVideo()
+    {
+        var log = await StreamAsync(new FolderSource(Clips.Path), (log) => HasPlayed(log, "b.mp4"),
+            resume: new ResumePoint(Clips.PathTo("a.mp4"), TimeSpan.FromSeconds(1.4)));
+
+        log[0].ShouldStartWith($"Playing {Clips.PathTo("b.mp4")} at 00:00:00");
+    }
+
+    [TestMethod]
+    public async Task StartAsync_ResumeAtTheEndOfTheLastVideo_LoopsToTheFirst()
+    {
+        var log = await StreamAsync(new FolderSource(Clips.Path), (log) => HasPlayed(log, "a.mp4"),
+            resume: new ResumePoint(Clips.PathTo("b.mp4"), TimeSpan.FromSeconds(1.4)));
+
+        log[0].ShouldStartWith($"Playing {Clips.PathTo("a.mp4")} at 00:00:00");
+    }
+
+    [TestMethod]
+    public async Task StartAsync_ResumeVideoIsGone_StartsFromTheFirst()
+    {
+        var log = await StreamAsync(new FolderSource(Clips.Path), (log) => HasPlayed(log, "a.mp4"),
+            resume: new ResumePoint(Clips.PathTo("gone.mp4"), TimeSpan.FromSeconds(1)));
+
+        log[0].ShouldBe($"{Clips.PathTo("gone.mp4")} is gone; starting from the first video.");
+        log[1].ShouldStartWith($"Playing {Clips.PathTo("a.mp4")} at 00:00:00");
     }
 
     [TestMethod]
@@ -130,8 +191,11 @@ public sealed class StreamingTests : IDisposable
 
         await RunAsync(new FolderSource(_folder.PathTo("videos")), until: () => OutputReachesAsync(0.5));
         await RunAsync(new FolderSource(empty));
-        await Should.ThrowAsync<InvalidOperationException>(() =>
-            RunAsync(new FolderSource(Clips.Path), output: UnwritableOutput));
+        await RunAsync(new FolderSource(Clips.Path), output: UnwritableOutput, until: async () =>
+        {
+            await Task.Delay(300, TestContext.CancellationToken);
+            return true;
+        });
     }
 
     [TestMethod]
@@ -193,12 +257,84 @@ public sealed class StreamingTests : IDisposable
         var log = new ConcurrentQueue<string>();
         var destination = new RtmpDestination($"rtmp://127.0.0.1:{GetFreePort()}/live", "secret-key");
 
-        await Should.ThrowAsync<InvalidOperationException>(() =>
-            RunAsync(new FolderSource(Clips.Path), destination: destination, log: log.Enqueue));
+        await RunAsync(new FolderSource(Clips.Path), destination: destination, log: log.Enqueue,
+            until: () => Task.FromResult(Restarts(log).Length >= 1));
 
         log.ShouldContain(line => line.StartsWith("Sender: ") && line.Contains("/live/****"));
         log.ShouldNotContain(line => line.Contains("secret-key"));
     }
+
+    [TestMethod]
+    public async Task StartAsync_ServerDropsAndComesBack_ReconnectsAndResumes()
+    {
+        var port = GetFreePort();
+        var log = new ConcurrentQueue<string>();
+        var first = _folder.PathTo("first.flv");
+        var second = _folder.PathTo("second.flv");
+        var destination = new RtmpDestination($"rtmp://127.0.0.1:{port}/live", "test-key");
+
+        using var dropFirst = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        var firstServer = StartRtmpServer(port, first, dropFirst.Token);
+        Task? secondServer = null;
+        using var stopSecond = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+
+        await RunAsync(new FolderSource(Clips.Path), destination: destination, log: log.Enqueue, until: async () =>
+        {
+            // Once the first server has 2 seconds, it goes away and a new one takes its place.
+            if (secondServer is null && await TestStream.HasStreamTimeAsync(first, 2, TestContext.CancellationToken))
+            {
+                await dropFirst.CancelAsync();
+                await firstServer.ContinueWith(_ => { }, TaskScheduler.Default);
+                secondServer = StartRtmpServer(port, second, stopSecond.Token);
+            }
+
+            return secondServer is not null && await TestStream.HasStreamTimeAsync(second, 1, TestContext.CancellationToken);
+        });
+        await stopSecond.CancelAsync();
+        await (secondServer ?? Task.CompletedTask).ContinueWith(_ => { }, TaskScheduler.Default);
+
+        var restart = Restarts(log).ShouldHaveSingleItem();
+        restart.ShouldContain("resuming ");
+        var lines = log.ToArray();
+        lines.Skip(Array.IndexOf(lines, restart) + 1).ShouldContain(line => line.StartsWith("Playing "), "Playing should go on after the restart");
+
+        // What the new server got starts at a keyframe of one of the clips: a whole second of either.
+        string[][] clips = [
+            await Media.GetFrameChecksumsAsync(Clips.PathTo("a.mp4"), TestContext.CancellationToken),
+            await Media.GetFrameChecksumsAsync(Clips.PathTo("b.mp4"), TestContext.CancellationToken)];
+        var received = await Media.GetFrameChecksumsAsync(second, TestContext.CancellationToken);
+        received.Length.ShouldBeGreaterThan(15);
+        clips.SelectMany(clip => new[] { clip[0], clip[30] }).ShouldContain(received[0]);
+    }
+
+    [TestMethod]
+    public async Task StartAsync_ServerNeverAnswers_RestartsAsStalled()
+    {
+        // A server that takes the connection but never answers, like a hung network.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var log = new ConcurrentQueue<string>();
+
+        await RunAsync(new FolderSource(Clips.Path), log: log.Enqueue, stallTimeout: TimeSpan.FromSeconds(1),
+            destination: new RtmpDestination($"rtmp://127.0.0.1:{port}/live", "test-key"),
+            until: () => Task.FromResult(Restarts(log).Length >= 1));
+
+        Restarts(log).ShouldHaveSingleItem().ShouldStartWith("The stream stalled: nothing was sent for 1 s. Restarting in 0.05 s");
+    }
+
+    private Task StartRtmpServer(int port, string received, CancellationToken ct) => Cli.Wrap("ffmpeg")
+        .WithArguments([
+            "-v", "error",                                      // Only log errors
+            "-y",                                               // Overwrite the file if it exists
+            "-listen", "1",                                     // Wait for one sender to connect
+            "-i", $"rtmp://127.0.0.1:{port}/live/test-key",     // Address the sender streams to
+            "-c", "copy",                                       // Save it unchanged
+            "-flush_packets", "1",                              // Write each packet at once, so the test sees progress
+            received,                                           // Output file
+        ])
+        .WithValidation(CommandResultValidation.None)
+        .ExecuteAsync(ct);
 
     /// <summary>
     /// Streams into <see cref="Output"/> until <paramref name="until"/> holds for the log so far,
@@ -207,10 +343,11 @@ public sealed class StreamingTests : IDisposable
     private async Task<string[]> StreamAsync(
         LivestreamSource source,
         Func<IReadOnlyCollection<string>, Task<bool>>? until = null,
-        LivestreamSettings? settings = null)
+        LivestreamSettings? settings = null,
+        ResumePoint? resume = null)
     {
         var log = new ConcurrentQueue<string>();
-        await RunAsync(source, until is null ? null : () => until(log), settings, log: log.Enqueue);
+        await RunAsync(source, until is null ? null : () => until(log), settings, log: log.Enqueue, resume: resume);
         return [.. log];
     }
 
@@ -220,8 +357,12 @@ public sealed class StreamingTests : IDisposable
         LivestreamSettings? settings = null,
         string? output = null,
         Action<string>? log = null,
-        LivestreamDestination? destination = null)
+        LivestreamDestination? destination = null,
+        ResumePoint? resume = null,
+        TimeSpan? stallTimeout = null,
+        TimeSpan? healthyAfter = null)
     {
+        // Short waits between restarts keep the restart tests quick.
         var livestream = new Livestream
         {
             Source = source,
@@ -229,10 +370,16 @@ public sealed class StreamingTests : IDisposable
             Settings = settings ?? new(),
             Log = log,
             ReadRate = TestStream.Rate,
+            FirstRetryDelay = TimeSpan.FromMilliseconds(50),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(200),
+            HealthyAfter = healthyAfter ?? TimeSpan.FromMinutes(1),
+            StallTimeout = stallTimeout ?? TimeSpan.FromSeconds(15),
         };
 
-        return TestStream.RunUntilAsync(livestream, until, TestContext.CancellationToken);
+        return TestStream.RunUntilAsync(livestream, until, TestContext.CancellationToken, resume);
     }
+
+    private static string[] Restarts(IEnumerable<string> log) => [.. log.Where(line => line.Contains(". Restarting in "))];
 
     private Task<bool> OutputReachesAsync(double seconds) =>
         TestStream.HasStreamTimeAsync(Output, seconds, TestContext.CancellationToken);

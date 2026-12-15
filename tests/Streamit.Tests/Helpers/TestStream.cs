@@ -19,11 +19,11 @@ internal static class TestStream
     /// Streams until <paramref name="isDone"/> holds, checked every 100 ms, or until the stream ends by itself
     /// when there is no condition. Gives up after 30 seconds, so a broken stream fails its assertions instead of hanging.
     /// </summary>
-    public static async Task RunUntilAsync(Livestream livestream, Func<Task<bool>>? isDone, CancellationToken ct)
+    public static async Task RunUntilAsync(Livestream livestream, Func<Task<bool>>? isDone, CancellationToken ct, ResumePoint? resume = null)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(GiveUpAfter);
-        var streaming = livestream.StartAsync(cts.Token);
+        var streaming = livestream.StartAsync(resume, cts.Token);
 
         if (isDone is not null)
         {

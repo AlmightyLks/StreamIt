@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using CliWrap;
@@ -19,33 +20,119 @@ public class Livestream
     /// </summary>
     internal double ReadRate { get; init; } = 1;
 
+    /// <summary>First wait before restarting a failed stream; doubles after each failure in a row.</summary>
+    internal TimeSpan FirstRetryDelay { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Longest wait before restarting.</summary>
+    internal TimeSpan MaxRetryDelay { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>A stream that ran this long before failing counts as healthy, so the waits start over.</summary>
+    internal TimeSpan HealthyAfter { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>A stream whose time doesn't move forward for this long counts as stalled and is restarted.</summary>
+    internal TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(15);
+
     /// <summary>
     /// Streams the source's videos to the destination, looping until cancelled.
-    /// One sender ffmpeg stays connected; each video is fed into it in turn.
+    /// One sender ffmpeg stays connected; each video is fed into it in turn. When the sender fails or stalls,
+    /// it is restarted after a growing wait, resuming the video that was playing where it stopped.
     /// </summary>
-    public async Task StartAsync(CancellationToken cancellationToken = default)
+    public Task StartAsync(CancellationToken cancellationToken = default) => StartAsync(resume: null, cancellationToken);
+
+    internal async Task StartAsync(ResumePoint? resume, CancellationToken cancellationToken)
+    {
+        var failuresInARow = 0;
+
+        while (true)
+        {
+            var session = new Session(resume);
+            var started = Stopwatch.GetTimestamp();
+
+            if (await RunSessionAsync(session, cancellationToken) is not { } failure)
+                return;
+
+            failuresInARow = Stopwatch.GetElapsedTime(started) >= HealthyAfter ? 1 : failuresInARow + 1;
+            resume = session.GetResumePoint();
+
+            var delay = TimeSpan.FromTicks(Math.Min(
+                FirstRetryDelay.Ticks * (1L << Math.Min(failuresInARow - 1, 30)),
+                MaxRetryDelay.Ticks));
+            var from = resume is null ? "" : $", resuming {resume.Video} at {resume.Position:hh\\:mm\\:ss\\.ff}";
+            Write($"{failure}. Restarting in {delay.TotalSeconds:0.###} s{from}.");
+
+            await Task.Delay(delay, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Runs one sender until it fails or stalls, and says why; null when there was nothing to play.
+    /// </summary>
+    private async Task<string?> RunSessionAsync(Session session, CancellationToken cancellationToken)
     {
         var hasVideos = true;
+        var stalled = false;
+        using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var watchCts = new CancellationTokenSource();
 
-        var result = await Cli.Wrap("ffmpeg")
-            .WithArguments([
-                "-hide_banner",                         // Skip the version banner
-                "-loglevel", "warning",                 // Only log warnings and errors
-                "-readrate", ReadRate.ToString(CultureInfo.InvariantCulture), // Send at real-time speed, on one clock for the whole stream
-                "-f", "mpegts",                         // Input is MPEG-TS
-                "-i", "pipe:0",                         // Read it from standard input, written by the feeders
-                .. GetVideoArguments(),                 // Copy or re-encode the video
-                "-c:a", "copy",                         // Pass audio through unchanged
-                .. Destination.GetOutputArguments(),    // Where the stream goes
-            ])
-            .WithStandardInputPipe(PipeSource.Create(async (input, ct) => hasVideos = await FeedAsync(input, ct)))
-            .WithStandardErrorPipe(PipeTarget.ToDelegate(line => Write($"Sender: {line}")))
-            .WithValidation(CommandResultValidation.None)
-            .ExecuteAsync(cancellationToken);
+        // Restarts the sender when the stream time stops moving forward, even if ffmpeg itself never gives up.
+        var watching = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    await Task.Delay(StallTimeout / 5, watchCts.Token);
+                    if (session.SinceProgress > StallTimeout)
+                    {
+                        stalled = true;
+                        await sessionCts.CancelAsync();
+                        return;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, CancellationToken.None);
 
-        // Without videos the sender gets no input and fails, which is expected.
-        if (result.ExitCode != 0 && hasVideos)
-            throw new InvalidOperationException($"The sender ffmpeg exited with code {result.ExitCode}.");
+        try
+        {
+            var result = await Cli.Wrap("ffmpeg")
+                .WithArguments([
+                    "-hide_banner",                         // Skip the version banner
+                    "-loglevel", "warning",                 // Only log warnings and errors
+                    "-progress", "pipe:1",                  // Report how far the stream has got, on standard output
+                    "-stats_period", "0.5",                 // Twice a second
+                    "-readrate", ReadRate.ToString(CultureInfo.InvariantCulture), // Send at real-time speed, on one clock for the whole stream
+                    "-f", "mpegts",                         // Input is MPEG-TS
+                    "-i", "pipe:0",                         // Read it from standard input, written by the feeders
+                    .. GetVideoArguments(),                 // Copy or re-encode the video
+                    "-c:a", "copy",                         // Pass audio through unchanged
+                    .. Destination.GetOutputArguments(),    // Where the stream goes
+                ])
+                .WithStandardInputPipe(PipeSource.Create(async (input, ct) => hasVideos = await FeedAsync(input, session, ct)))
+                .WithStandardOutputPipe(PipeTarget.ToDelegate(session.OnProgress))
+                .WithStandardErrorPipe(PipeTarget.ToDelegate(line => Write($"Sender: {line}")))
+                .WithValidation(CommandResultValidation.None)
+                .ExecuteAsync(sessionCts.Token);
+
+            // Without videos the sender gets no input and stops, which is expected.
+            if (!hasVideos)
+                return null;
+
+            return result.ExitCode == 0
+                ? "The sender ffmpeg stopped"
+                : $"The sender ffmpeg exited with code {result.ExitCode}";
+        }
+        catch (OperationCanceledException) when (stalled && !cancellationToken.IsCancellationRequested)
+        {
+            return $"The stream stalled: nothing was sent for {StallTimeout.TotalSeconds:0.###} s";
+        }
+        finally
+        {
+            await watchCts.CancelAsync();
+            await watching;
+        }
     }
 
     private void Write(string message) => Log?.Invoke(Destination.Redact(message));
@@ -82,6 +169,28 @@ public class Livestream
         ];
 
         return filters.Length == 0 ? [] : ["-vf", string.Join(',', filters)];
+    }
+
+    /// <summary>
+    /// The time of the last video keyframe at or before <paramref name="position"/>; the start when there is none.
+    /// </summary>
+    internal static async Task<TimeSpan> GetKeyframeBeforeAsync(string video, TimeSpan position, CancellationToken ct)
+    {
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                  // Only log errors
+                "-select_streams", "v:0",                       // The video
+                "-read_intervals", $"{position.TotalSeconds.ToString("F3", CultureInfo.InvariantCulture)}%+#1", // Jump there, which lands on the keyframe before, and read one packet
+                "-show_entries", "packet=pts_time",             // Its time
+                "-of", "default=noprint_wrappers=1:nokey=1",    // As a bare number
+                video,                                          // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        return double.TryParse(result.StandardOutput.Split('\n')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds > 0
+            ? TimeSpan.FromSeconds(seconds)
+            : TimeSpan.Zero;
     }
 
     internal static async Task<TimeSpan?> GetDurationAsync(string video, CancellationToken ct)
@@ -179,32 +288,66 @@ public class Livestream
     /// <summary>
     /// Plays the playlist into the sender again and again. Returns false if no video can be played.
     /// </summary>
-    private async Task<bool> FeedAsync(Stream sender, CancellationToken ct)
+    private async Task<bool> FeedAsync(Stream sender, Session session, CancellationToken ct)
     {
         var ends = new Dictionary<string, TimeSpan>(); // Where each kind of stream has got to
+        var resume = session.Start;
 
         while (!ct.IsCancellationRequested)
         {
             var playedAny = false;
+            var passedResume = false;
 
             await foreach (var video in Source.GetVideosAsync(ct))
             {
+                // After a restart, skip ahead to the video that was playing.
+                if (resume is not null && video != resume.Video)
+                    continue;
+
                 if (await GetTimelineAsync(video, ct) is not { } timeline)
                 {
                     Write($"Skipping {video}: could not read its duration.");
                     continue;
                 }
 
+                var stoppedAt = resume?.Position ?? TimeSpan.Zero;
+                resume = null;
+                passedResume |= stoppedAt > TimeSpan.Zero;
+
+                // Stopped at its very end: go on with the next video.
+                if (stoppedAt > TimeSpan.Zero && stoppedAt >= timeline.Streams.Values.Max(stream => stream.End) - TimeSpan.FromSeconds(0.25))
+                    continue;
+
+                // Copying can only start at a keyframe, so start exactly at the one before where it stopped.
+                var seek = stoppedAt > TimeSpan.Zero ? await GetKeyframeBeforeAsync(video, stoppedAt, ct) : TimeSpan.Zero;
+
                 // Start as early as possible without any of its streams overlapping the previous video's.
-                var offset = timeline.Streams.Max(stream => ends.GetValueOrDefault(stream.Key) - stream.Value.Start);
-                await PlayAsync(video, offset, sender, ct);
+                // Part-way in, the cut starts at its keyframe, which ffmpeg moves to zero.
+                var offset = timeline.Streams.Max(stream =>
+                    ends.GetValueOrDefault(stream.Key) - (seek > TimeSpan.Zero ? TimeSpan.Zero : stream.Value.Start));
+                session.Played(video, offset, seek);
+                await PlayAsync(video, offset, seek, sender, ct);
+
+                // ffmpeg moves a cut so its earliest timestamp is zero. Where decoding starts before zero (B-frames),
+                // that makes the cut end this much later; the 10 ms covers what the cut itself rounds up.
+                var shift = seek > TimeSpan.Zero
+                    ? TimeSpan.FromMilliseconds(10) - timeline.Streams.Values.Min(stream => stream.Start)
+                    : TimeSpan.Zero;
 
                 foreach (var (kind, span) in timeline.Streams)
-                    ends[kind] = offset + span.End;
+                    ends[kind] = offset + span.End - seek + shift;
                 playedAny = true;
             }
 
-            if (!playedAny)
+            if (resume is not null)
+            {
+                Write($"{resume.Video} is gone; starting from the first video.");
+                resume = null;
+                continue;
+            }
+
+            // Skipping the end of the last video leaves this pass empty; the next one starts from the first.
+            if (!playedAny && !passedResume)
             {
                 Write("No playable videos found.");
                 return false;
@@ -214,13 +357,11 @@ public class Livestream
         return true;
     }
 
-    /// <summary>
-    /// Feeds one video into the sender, shifted by <paramref name="offset"/> so timestamps continue
-    /// where the previous video ended.
-    /// </summary>
-    private async Task PlayAsync(string video, TimeSpan offset, Stream sender, CancellationToken ct)
+    private async Task PlayAsync(string video, TimeSpan offset, TimeSpan seek, Stream sender, CancellationToken ct)
     {
-        Write($"Playing {video} at {offset:hh\\:mm\\:ss}");
+        Write(seek > TimeSpan.Zero
+            ? $"Playing {video} at {offset:hh\\:mm\\:ss}, from {seek:hh\\:mm\\:ss\\.ff}"
+            : $"Playing {video} at {offset:hh\\:mm\\:ss}");
         var errors = new StringBuilder();
 
         var result = await Cli.Wrap("ffmpeg")
@@ -228,6 +369,9 @@ public class Livestream
                 "-hide_banner",                             // Skip the version banner
                 "-loglevel", "error",                       // Only log errors
                 "-nostdin",                                 // Don't read keyboard input
+                .. seek > TimeSpan.Zero
+                    ? ["-ss", seek.TotalSeconds.ToString("F3", CultureInfo.InvariantCulture)] // Start part-way in, at the keyframe before
+                    : Array.Empty<string>(),
                 "-i", video,                                // The video to play
                 "-c", "copy",                               // Pass video and audio through unchanged
                 "-output_ts_offset", offset.TotalSeconds.ToString("F6", CultureInfo.InvariantCulture), // Continue the timeline where the last video ended
