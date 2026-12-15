@@ -112,13 +112,17 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [ ] `init`, `prepare`, `run`, `status`, `skip`, `stop`, `service install`
 - [ ] `status`, `skip` and `stop` talk to the running stream over a local Unix socket
 - [x] Read a JSON input file as an alternative to command-line arguments (`--config streamit.json`)
-  - `folder`, `destination` (`local`, `youtube` or `twitch`), `port`, `bitrate`, `resolution`, `fps` and `logFolder`, all optional; comments and trailing commas are allowed
+  - `folder`, `folders`, `exclude`, `destination` (`local`, `youtube` or `twitch`), `port`, `bitrate`, `resolution`, `fps`, `prepareFolder` and `logFolder`, all optional; comments and trailing commas are allowed
   - An option given on the command line wins over the file; relative folders in the file are relative to the file
   - Stream keys are not allowed in it, so it is safe to share: they still come from an option or an environment variable
   - A misspelled or unknown field is an error, not silently ignored
   - Read with `System.Text.Json` source generation, so it works with AOT; the engine holds it, so the desktop app can use it too
   - A JSON Schema for editor suggestions is possible later
-- [ ] Watched video folder, logs to standard output
+- [x] Several video folders, exclusions, and watched folders; logs to standard output
+  - Folders are given as arguments, or as `folder` and `folders` in the config file, and play one after another
+  - `--exclude` leaves a video out, once per video; each exclusion belongs to the folder that holds it
+  - Every folder is watched: a new video that sorts after the one on air plays in the same pass, after waiting 2 seconds for the folder to go quiet so a video still being copied isn't picked up
+  - With `--prepare`, new videos are converted as they land; several folders each get a folder of their own inside the prepare folder
 - [ ] Planned restart before Twitch's 48-hour limit
 
 **Done when:** it runs for more than 48 hours on a VPS.
@@ -132,6 +136,13 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [x] Live view: preview image, now playing and next, connection health, Skip, Stop
   - The preview is a frame of the video on air, grabbed every couple of seconds
   - The numbers come from the engine's statistics: bitrate, frame rate, dropped frames, resolution, CPU, RAM, machine load
+- [x] Saved sources: folders added once and kept between runs, each ticked on or off
+  - Removing a video excludes it from its source, also in later runs; the excluded videos can be searched and included again
+  - The playlist can be searched, and new videos in a source join it by themselves, while live too
+  - The engine holds the exclusions (`LivestreamSource`), plays several sources in a row (`MultiSource`) and watches folders (`FolderSource`)
+- [x] Two-pane setup page and a control-room live page
+  - Setup: the playlist and its sources on the left, destination, quality and options on the right, with Go live always in view
+  - Live: Skip, Stop, health and uptime in a header, the preview with the video's progress and what's next, the numbers as tiles
 - [x] Playlist editing while live: add videos, remove queued ones and move them around
   - Only in the desktop app; the CLI keeps streaming a folder
 - [x] Stream key in the system keychain
@@ -152,6 +163,15 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Upload use (about 2 TB a month at 6 Mbps, whatever is on screen, because of constant bitrate) and disk use (about 2.7 GB per hour of video)
   - Running `prepare` on a stronger PC for a small VPS
   - Platform rules: Twitch Affiliates and Partners are expected to stream mostly live, and repetitive loops can put YouTube monetization at risk
+
+## Milestone 6: More sources
+
+- [ ] YouTube source: a whole channel or a playlist
+  - Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), which lists a channel's or playlist's videos and downloads them
+- [ ] OneDrive source
+- [ ] What happens when a source runs out, as a setting:
+  - Loop: start the source again from the top, as now
+  - End: stop the stream once the last video has played
 
 ## Later
 
