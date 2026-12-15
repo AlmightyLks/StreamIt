@@ -67,7 +67,11 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [ ] Playlist that can change while live, with shuffle
   - Add, remove and reorder queued videos without stopping the stream
   - The engine part; the controls come with the desktop app (Milestone 4), not the CLI
-- [ ] Watchdog that restarts a stopped or stalled stream, waiting longer after each failure
+- [x] Watchdog that restarts a stopped or stalled stream, waiting longer after each failure
+  - A failure is the sender `ffmpeg` exiting, or the stream time not moving for 15 seconds, read from `ffmpeg`'s progress output
+  - Waits of 1, 2, 4 … up to 60 seconds, back to 1 after a minute of healthy streaming; it retries forever, as a 24/7 stream should
+  - Resumes the video that was on air, at the keyframe before where it stopped, so little is repeated and long videos don't start over
+  - A wrong stream key is retried too: it looks the same as a temporary outage on the platform's side
 - [ ] Observability of stream quality, read live while streaming
   - Packets dropped, bitrate, frame rate and resolution of what is actually sent
   - CPU and RAM use of Streamit and its `ffmpeg` processes, and how much of the machine they take (current load)
