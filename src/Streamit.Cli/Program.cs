@@ -20,15 +20,20 @@ static Func<ArgumentResult, int?> WholeNumber(string option) => result =>
     return null;
 };
 
-var folderArgument = new Argument<string?>("folder")
+var folderArgument = new Argument<string[]>("folders")
 {
-    Description = "Folder of videos to stream. Can also come from the config file",
-    Arity = ArgumentArity.ZeroOrOne,
+    Description = "Folders of videos to stream, played one after another. New videos added to them are found while streaming. Can also come from the config file",
+    Arity = ArgumentArity.ZeroOrMore,
+};
+
+var excludeOption = new Option<string[]>("--exclude")
+{
+    Description = "A video inside the folders to leave out of the stream. Give it once per video",
 };
 
 var configOption = new Option<string?>("--config")
 {
-    Description = "JSON file with folder, destination, port, bitrate, resolution, fps, prepareFolder and logFolder. Options given here win over it",
+    Description = "JSON file with folder, folders, exclude, destination, port, bitrate, resolution, fps, prepareFolder and logFolder. Options given here win over it",
 };
 
 var portOption = new Option<int?>("--port")
@@ -85,6 +90,7 @@ var logFolderOption = new Option<string?>("--log-folder")
 var rootCommand = new RootCommand("Streams a folder of videos as one continuous livestream")
 {
     folderArgument,
+    excludeOption,
     configOption,
     portOption,
     youTubeKeyOption,
@@ -106,7 +112,8 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
     {
         var commandLine = new StreamConfig
         {
-            Folder = parseResult.GetValue(folderArgument),
+            Folders = parseResult.GetValue(folderArgument) is { Length: > 0 } folders ? [.. folders.Select(Path.GetFullPath)] : null,
+            Exclude = parseResult.GetValue(excludeOption) is { Length: > 0 } excluded ? [.. excluded.Select(Path.GetFullPath)] : null,
             Port = parseResult.GetValue(portOption),
             Bitrate = parseResult.GetValue(bitrateOption),
             Resolution = parseResult.GetValue(resolutionOption),
@@ -141,7 +148,7 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         return 1;
     }
 
-    var folder = Path.GetFullPath(config.Folder!);
+    var sources = config.CreateSources();
     var logFolder = Path.GetFullPath(config.LogFolder ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
         "streamit", "logs"));
@@ -177,42 +184,90 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         var encoder = await VideoEncoder.DetectAsync(cancellationToken);
         log.Information("Encoding video with {Encoder}", encoder);
 
+        profile = profile with { Encoder = encoder };
+        foreach (var source in sources)
+            log.Information("Folder: {Folder}, leaving out {Excluded} videos", source.Path, source.Excluded.Count);
+
         LivestreamSettings settings;
+        IReadOnlyList<FolderSource> streamed;
         if (config.PrepareFolder is not { } prepareFolder)
         {
             // Converted just in time: the sender re-encodes each video as it plays, which costs CPU or GPU while streaming.
-            profile = profile with { Encoder = encoder };
             settings = config.ToSettings();
             settings.Encoder = encoder;
-            log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
+            streamed = sources;
+            foreach (var source in sources)
+                Watch(source, null);
             log.Information("Video: converted just in time at {BitrateKbps} kbit/s, {Size}, {FrameRate}",
                 profile.BitrateKbps, profile.Resolution.ToString(), $"{profile.FrameRate} fps");
         }
         else
         {
+            // One folder converts straight into the prepare folder; several each get a folder of their own in it.
             var prepared = Path.GetFullPath(prepareFolder);
-            log.Information("Converting videos in {Folder} into {Prepared}", folder, prepared);
-            profile = profile with { Encoder = encoder };
-            var converted = await VideoConvert.PrepareAsync(folder, prepared, profile, WriteEntry, cancellationToken);
-            if (converted is 0)
-                log.Information("Every video was converted already.");
-            else
-                log.Information("Converted {Count} videos.", converted);
+            var outputs = sources.Count is 1 ? [prepared] : PreparedFolders(prepared, sources);
+            var preparedSources = new List<FolderSource>();
+            for (var i = 0; i < sources.Count; i++)
+            {
+                log.Information("Converting videos in {Folder} into {Prepared}", sources[i].Path, outputs[i]);
+                var result = await VideoConvert.PrepareAsync(sources[i], outputs[i], profile, WriteEntry, cancellationToken);
+                log.Information(result.Converted is 0 ? "Every video was converted already." : "Converted {Count} videos.", result.Converted);
+                preparedSources.Add(result.Source);
 
-            folder = prepared;
+                // New videos are converted once they land, and the converted copy joins the stream.
+                result.Source.StartWatching();
+                Watch(sources[i], outputs[i]);
+            }
+
             settings = new LivestreamSettings(); // Converted videos are already in the stream's format, so they are sent unchanged
-            log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
+            streamed = preparedSources;
         }
 
+        log.Information("Streaming to {Destination}", destination.ToString());
+        using var several = new MultiSource(streamed);
         var livestream = new Livestream
         {
-            Source = new FolderSource(folder),
+            Source = streamed.Count is 1 ? streamed[0] : several,
             Destination = destination,
             Settings = settings,
             Log = WriteEntry,
         };
 
-        await livestream.StartAsync(cancellationToken);
+        try
+        {
+            await livestream.StartAsync(cancellationToken);
+        }
+        finally
+        {
+            foreach (var watched in sources)
+                watched.Dispose();
+        }
+
+        // Says when a folder changed; with a prepare folder, converts what is new into it, one run at a time.
+        void Watch(FolderSource watched, string? output)
+        {
+            var converting = new SemaphoreSlim(1);
+            watched.Changed += async () =>
+            {
+                log.Information("{Folder} changed; new videos join the stream", watched.Path);
+                if (output is null)
+                    return;
+
+                await converting.WaitAsync(cancellationToken);
+                try
+                {
+                    await VideoConvert.PrepareAsync(watched, output, profile, WriteEntry, cancellationToken);
+                }
+                catch (Exception e) when (e is OperationCanceledException or IOException)
+                {
+                }
+                finally
+                {
+                    converting.Release();
+                }
+            };
+            watched.StartWatching();
+        }
     }
     catch (OperationCanceledException)
     {
@@ -229,3 +284,18 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
 });
 
 return await rootCommand.Parse(args).InvokeAsync();
+
+// A folder per source inside the prepare folder, named after the source's folder, with a number
+// added when two share a name.
+static string[] PreparedFolders(string prepared, IReadOnlyList<FolderSource> sources)
+{
+    var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    return [.. sources.Select(source =>
+    {
+        var name = Path.GetFileName(source.Path) is { Length: > 0 } own ? own : "videos";
+        var unique = name;
+        for (var n = 2; !used.Add(unique); n++)
+            unique = $"{name}-{n}";
+        return Path.Combine(prepared, unique);
+    })];
+}
