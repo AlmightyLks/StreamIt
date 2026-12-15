@@ -27,6 +27,8 @@ public partial class LiveViewModel : ViewModelBase
     private string? _grabbedVideo;
     private TimeSpan _grabbedPosition;
     private bool _grabbing;
+    private string? _measuredVideo;
+    private TimeSpan? _duration;
 
     public LiveViewModel()
     {
@@ -36,6 +38,9 @@ public partial class LiveViewModel : ViewModelBase
 
     /// <summary>The user asked to stop the stream.</summary>
     public event EventHandler? StopRequested;
+
+    /// <summary>The user took a video out of the queue; its source should leave it out from now on.</summary>
+    public event EventHandler<string>? ExcludeRequested;
 
     [ObservableProperty]
     private string _destinationName = "";
@@ -60,6 +65,10 @@ public partial class LiveViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _position = "";
+
+    /// <summary>How far the video on air has got, from 0 to 1.</summary>
+    [ObservableProperty]
+    private double _progress;
 
     [ObservableProperty]
     private string? _nextUp;
@@ -122,6 +131,9 @@ public partial class LiveViewModel : ViewModelBase
         NowPlaying = null;
         NextUp = null;
         Position = "";
+        Progress = 0;
+        _measuredVideo = null;
+        _duration = null;
         _bitrateSamples.Clear();
         BitrateHistory = [];
         RefreshQueue();
@@ -140,41 +152,25 @@ public partial class LiveViewModel : ViewModelBase
         RefreshQueue();
     }
 
-    /// <summary>Takes a video out of the queue; the one on air keeps playing.</summary>
+    /// <summary>
+    /// Takes a video out of the queue and excludes it from its source, so later runs leave it out
+    /// too. The one on air keeps playing.
+    /// </summary>
     [RelayCommand]
     private void Remove(VideoItemViewModel video)
     {
-        if (_playlist?.Remove(video.Path) is true)
-            RefreshQueue();
+        if (video.IsOnAir)
+            return;
+
+        RemoveFromQueue(video.Path);
+        ExcludeRequested?.Invoke(this, video.Path);
     }
 
-    /// <summary>Moves a queued video up or down. The one on air stays where it is.</summary>
-    [RelayCommand]
-    private void MoveUp(VideoItemViewModel video) => Move(video, -1);
-
-    [RelayCommand]
-    private void MoveDown(VideoItemViewModel video) => Move(video, 1);
-
-    private void Move(VideoItemViewModel video, int direction)
+    /// <summary>Takes a video out of the queue, when it is in it.</summary>
+    public void RemoveFromQueue(string path)
     {
-        if (_playlist is not { } playlist)
-            return;
-
-        var queue = playlist.Videos;
-        var from = -1;
-        for (var i = 0; i < queue.Count; i++)
-            if (queue[i] == video.Path)
-            {
-                from = i;
-                break;
-            }
-
-        var to = from + direction;
-        if (from < 0 || to < 0 || to >= queue.Count)
-            return;
-
-        playlist.Move(video.Path, to);
-        RefreshQueue();
+        if (_playlist?.Remove(path) is true)
+            RefreshQueue();
     }
 
     /// <summary>Adds a video to the end of the queue while live.</summary>
@@ -184,7 +180,7 @@ public partial class LiveViewModel : ViewModelBase
         RefreshQueue();
     }
 
-    /// <summary>Puts a video at a position in the queue, as drag and drop asks.</summary>
+    /// <summary>Puts a video in the place of the one at <paramref name="index"/>, as drag and drop asks.</summary>
     public void MoveTo(string path, int index)
     {
         if (_playlist is not { } playlist)
@@ -199,8 +195,8 @@ public partial class LiveViewModel : ViewModelBase
                 break;
             }
 
-        // Dropping on itself, or one step down onto its own gap, changes nothing.
-        if (current < 0 || current == index || current + 1 == index)
+        // Takes the place of the row it is dropped on: after it when dragged down, before it when dragged up.
+        if (current < 0 || index < 0 || current == index)
             return;
 
         playlist.Move(path, index);
@@ -216,10 +212,19 @@ public partial class LiveViewModel : ViewModelBase
         var onAir = _livestream?.NowPlaying?.Video;
         var next = _playlist is { } playlist ? playlist.GetNextVideoAsync(onAir).GetAwaiter().GetResult() : null;
 
+        // Rows already shown are kept, with their thumbnails; new ones load theirs in the background.
+        var shown = Queue.GroupBy(item => item.Path).ToDictionary(group => group.Key, group => group.First());
         Queue.Clear();
         foreach (var video in _playlist?.Videos ?? [])
         {
-            var item = new VideoItemViewModel(video) { IsOnAir = video == onAir, IsNext = video == next && onAir is not null };
+            if (!shown.Remove(video, out var item))
+            {
+                item = new VideoItemViewModel(video);
+                _ = item.LoadThumbnailAsync(CancellationToken.None);
+            }
+
+            item.IsOnAir = video == onAir;
+            item.IsNext = video == next && onAir is not null;
             Queue.Add(item);
         }
 
@@ -248,7 +253,7 @@ public partial class LiveViewModel : ViewModelBase
                 0 => "No data",
                 _ => "Good",
             };
-            Uptime = (DateTime.Now - _startedAt).ToString(@"hh\:mm\:ss");
+            Uptime = FormatTime(DateTime.Now - _startedAt);
 
             // The last minute of bitrate, for the sparkline. Reports of "no numbers yet" are skipped.
             if (stats.BitrateKbps is { } kbps)
@@ -261,7 +266,16 @@ public partial class LiveViewModel : ViewModelBase
 
             var onAir = livestream.NowPlaying;
             NowPlaying = onAir is { } playing ? Path.GetFileName(playing.Video) : null;
-            Position = onAir is { } air ? air.Position.ToString(@"hh\:mm\:ss") : "";
+            if (onAir?.Video is { } video && video != _measuredVideo)
+            {
+                _measuredVideo = video;
+                _duration = null;
+                _duration = await Livestream.GetDurationAsync(video, CancellationToken.None);
+            }
+            Position = onAir is { } air
+                ? _duration is { } length ? $"{FormatTime(air.Position)} / {FormatTime(length)}" : FormatTime(air.Position)
+                : "";
+            Progress = onAir is { } at && _duration is { TotalSeconds: > 0 } total ? Math.Clamp(at.Position / total, 0, 1) : 0;
             MarkOnAirAndNext(onAir?.Video);
 
             if (onAir is { } current
@@ -286,6 +300,7 @@ public partial class LiveViewModel : ViewModelBase
     private void MarkOnAirAndNext(string? onAir)
     {
         var next = _playlist is { } playlist ? playlist.GetNextVideoAsync(onAir).GetAwaiter().GetResult() : null;
+        NextUp = onAir is null ? null : Path.GetFileName(next ?? _playlist?.Videos.FirstOrDefault());
         foreach (var item in Queue)
         {
             item.IsOnAir = item.Path == onAir;
@@ -310,6 +325,14 @@ public partial class LiveViewModel : ViewModelBase
             _grabbing = false;
         }
     }
+
+    /// <summary>A length of time as 1:02:03, or 2:03 under an hour, with days in front past one: 1 d 02:03:04.</summary>
+    private static string FormatTime(TimeSpan time) => time switch
+    {
+        { Days: > 0 } => $@"{time.Days} d {time:hh\:mm\:ss}",
+        { Hours: > 0 } => time.ToString(@"h\:mm\:ss"),
+        _ => time.ToString(@"m\:ss"),
+    };
 
     private static string FormatBytes(long bytes) => bytes switch
     {

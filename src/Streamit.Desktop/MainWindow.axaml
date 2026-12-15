@@ -33,11 +33,12 @@
             <views:LiveView DataContext="{Binding Live}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).LivePage}" />
         </Panel>
 
-        <!-- The status strip, under every page -->
-        <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource SurfaceBrush}" Height="42" Padding="20,0">
+        <!-- The status strip, under the setup page while live -->
+        <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource SurfaceBrush}" Height="42" Padding="20,0"
+                BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0"
+                IsVisible="{Binding ShowsStatusStrip}">
             <Panel>
-                <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center"
-                            IsVisible="{Binding IsLive}">
+                <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
                     <Ellipse Width="9" Height="9" VerticalAlignment="Center"
                              Fill="{Binding Live.Health, Converter={x:Static conv:HealthToBrushConverter.Instance}}" />
                     <TextBlock Text="{Binding Live.Health}" VerticalAlignment="Center" />
@@ -46,8 +47,6 @@
                     <TextBlock Classes="secondary" Text="{Binding Live.MachineLoad, StringFormat='Load {0}'}" VerticalAlignment="Center" />
                     <TextBlock Classes="secondary" Text="{Binding Live.Uptime}" VerticalAlignment="Center" />
                 </StackPanel>
-                <TextBlock Classes="secondary" Text="Not streaming" VerticalAlignment="Center"
-                           IsVisible="{Binding !IsLive}" />
             </Panel>
         </Border>
     </Grid>

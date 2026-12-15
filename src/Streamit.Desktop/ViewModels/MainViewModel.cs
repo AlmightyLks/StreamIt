@@ -20,6 +20,7 @@ public partial class MainViewModel : ViewModelBase
     private readonly ILogger _log;
     private CancellationTokenSource? _streamCancellation;
     private Task? _streamTask;
+    private bool _streamingCopies;
 
     public MainViewModel(AppSettings? settings = null)
     {
@@ -31,6 +32,17 @@ public partial class MainViewModel : ViewModelBase
         Setup.CanClearPrepared = () => !IsLive;
         Live.StopRequested += (_, _) => _ = StopAsync();
 
+        // The live queue follows the sources: new videos join it, and excluding works from either page.
+        // A stream of converted copies doesn't take new originals, which would need converting first.
+        Setup.VideosFound += (_, videos) =>
+        {
+            if (IsLive && !_streamingCopies)
+                foreach (var video in videos)
+                    Live.Add(video);
+        };
+        Setup.VideoExcluded += (_, video) => Live.RemoveFromQueue(video);
+        Live.ExcludeRequested += (_, video) => Setup.ExcludeVideo(video);
+
         _ = DetectEncoderAsync();
     }
 
@@ -39,7 +51,11 @@ public partial class MainViewModel : ViewModelBase
     public LiveViewModel Live { get; } = new();
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsStatusStrip))]
     private bool _isLive;
+
+    /// <summary>The strip along the bottom keeps the stream in sight from the setup page; the live page shows it all already.</summary>
+    public bool ShowsStatusStrip => IsLive && CurrentPage is Page.Setup;
 
     /// <summary>Which page the rail shows: the setup view or the live view.</summary>
     public enum Page
@@ -51,6 +67,7 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SetupPage))]
     [NotifyPropertyChangedFor(nameof(LivePage))]
+    [NotifyPropertyChangedFor(nameof(ShowsStatusStrip))]
     private Page _currentPage = Page.Setup;
 
     public bool SetupPage
@@ -113,6 +130,7 @@ public partial class MainViewModel : ViewModelBase
             Live.Attach(livestream, request.Playlist, Name(request.Destination), request.Destination is StreamDestination.Twitch);
             _streamCancellation = new CancellationTokenSource();
             _streamTask = livestream.StartAsync(_streamCancellation.Token);
+            _streamingCopies = request.Converted;
             IsLive = true;
             CurrentPage = Page.Live;
             _log.Information("Streaming {Videos} videos to {Destination}", request.Playlist.Count, destination.ToString());

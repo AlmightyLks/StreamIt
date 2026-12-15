@@ -6,136 +6,171 @@
              x:Class="Streamit.Desktop.Views.LiveView"
              x:DataType="vm:LiveViewModel">
 
-    <Grid Margin="48,40" ColumnDefinitions="17*,10*" ColumnSpacing="32" MaxWidth="900" HorizontalAlignment="Center">
+    <UserControl.Resources>
+        <StreamGeometry x:Key="CrossIcon">M6.4,5 L12,10.6 L17.6,5 L19,6.4 L13.4,12 L19,17.6 L17.6,19 L12,13.4 L6.4,19 L5,17.6 L10.6,12 L5,6.4 Z</StreamGeometry>
+    </UserControl.Resources>
 
-        <!-- What is on air -->
-        <StackPanel Grid.Column="0" Spacing="24">
+    <Grid RowDefinitions="Auto,*">
 
-            <Border Classes="card" Padding="18">
-                <Panel Height="250">
-                    <Image Source="{Binding Preview}" Stretch="Uniform" />
-                    <TextBlock Classes="secondary" Text="The preview starts when the stream does."
-                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                               IsVisible="{Binding !HasPreview}" />
-                </Panel>
-            </Border>
-
-            <Border Classes="card">
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="h2" Text="Now playing" />
-                    <TextBlock FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                               Text="{Binding NowPlaying, Mode=OneWay, FallbackValue=''}" />
-                    <TextBlock Classes="secondary" Text="{Binding Position, Mode=OneWay}" />
-                    <TextBlock Classes="secondary" Margin="0,10,0,0" Text="Up next" />
-                    <TextBlock TextTrimming="CharacterEllipsis"
-                               Text="{Binding NextUp, Mode=OneWay, FallbackValue=''}" />
-                </StackPanel>
-            </Border>
-
-            <Border Classes="card">
-                <StackPanel Spacing="14">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Classes="h2" Text="Queue" VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Classes="quiet" Content="Add videos…" Click="AddVideos" />
-                    </Grid>
-                    <ListBox x:Name="QueueList" Classes="playlist" ItemsSource="{Binding Queue}" MaxHeight="300"
-                             IsVisible="{Binding HasQueue}">
-                        <ListBox.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <VirtualizingStackPanel />
-                            </ItemsPanelTemplate>
-                        </ListBox.ItemsPanel>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:VideoItemViewModel">
-                                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
-                                    <Border Width="112" Height="63" CornerRadius="8" ClipToBounds="True"
-                                            Background="{StaticResource BackdropBrush}" VerticalAlignment="Center">
-                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"
-                                               IsVisible="{Binding HasThumbnail}" />
-                                    </Border>
-                                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
-                                               Margin="14,0,0,0" TextTrimming="CharacterEllipsis"
-                                               FontWeight="{Binding IsOnAir, Converter={x:Static conv:BoolToWeightConverter.Instance}}" />
-                                    <TextBlock Grid.Column="2" Classes="secondary" Text="on air" Margin="12,0,0,0"
-                                               VerticalAlignment="Center" IsVisible="{Binding IsOnAir}" />
-                                    <TextBlock Grid.Column="3" Classes="secondary" Text="next" Margin="12,0,0,0"
-                                               VerticalAlignment="Center" IsVisible="{Binding IsNext}" />
-                                    <Button Grid.Column="4" Classes="quiet" Content="Up" Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).MoveUpCommand}"
-                                            CommandParameter="{Binding}" IsEnabled="{Binding !IsOnAir}" />
-                                    <Button Grid.Column="5" Classes="quiet" Content="Down" Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).MoveDownCommand}"
-                                            CommandParameter="{Binding}" IsEnabled="{Binding !IsOnAir}" />
-                                    <Button Grid.Column="6" Classes="quiet" Content="Remove" Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).RemoveCommand}"
-                                            CommandParameter="{Binding}" IsEnabled="{Binding !IsOnAir}" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <TextBlock Classes="secondary" Text="Nothing queued. Add videos, or drop them here."
-                               HorizontalAlignment="Center" IsVisible="{Binding !HasQueue}" />
-                    <StackPanel Orientation="Horizontal">
-                        <Button Classes="quiet" Content="Shuffle what is left"
-                                Command="{Binding ShuffleCommand}" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-        </StackPanel>
-
-        <!-- How it is going -->
-        <StackPanel Grid.Column="1" Spacing="24" VerticalAlignment="Top">
-
-            <StackPanel Spacing="12">
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Border Classes="chip" Background="{StaticResource AccentBrush}">
-                        <TextBlock Text="Live" Foreground="White" FontWeight="SemiBold" />
-                    </Border>
-                    <TextBlock FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
-                               Text="{Binding DestinationName, Mode=OneWay}" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Ellipse Width="10" Height="10" VerticalAlignment="Center"
+        <!-- The stream at a glance, with its two actions -->
+        <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrokeBrush}"
+                BorderThickness="0,0,0,1" Padding="24,12">
+            <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="18">
+                <Border Classes="chip" Background="{StaticResource DangerMutedBrush}" VerticalAlignment="Center">
+                    <TextBlock Text="Live" Foreground="{StaticResource DangerBrush}" FontWeight="SemiBold" />
+                </Border>
+                <TextBlock Grid.Column="1" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Text="{Binding DestinationName, Mode=OneWay}" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Ellipse Width="9" Height="9" VerticalAlignment="Center"
                              Fill="{Binding Health, Converter={x:Static conv:HealthToBrushConverter.Instance}}" />
-                    <TextBlock Text="{Binding Health, Mode=OneWay}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Health, Mode=OneWay}" />
                 </StackPanel>
-            </StackPanel>
+                <TextBlock Grid.Column="3" Classes="secondary" VerticalAlignment="Center"
+                           Text="{Binding Uptime, Mode=OneWay, StringFormat='Up {0}'}" />
+                <Button Grid.Column="5" Classes="outline" Content="Skip" Command="{Binding SkipCommand}"
+                        ToolTip.Tip="End the video on air and play the next one" />
+                <Button Grid.Column="6" Classes="danger compact" Content="Stop" Command="{Binding StopCommand}" />
+            </Grid>
+        </Border>
 
-            <Border Classes="card">
-                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="18" RowSpacing="14">
-                    <TextBlock Classes="secondary" Text="Uptime" />
-                    <TextBlock Grid.Column="1" Text="{Binding Uptime, Mode=OneWay}" />
-                    <TextBlock Grid.Row="1" Classes="secondary" Text="Bitrate" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Bitrate, Mode=OneWay}" />
-                    <TextBlock Grid.Row="2" Classes="secondary" Text="Frame rate" />
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding FrameRate, Mode=OneWay}" />
-                    <TextBlock Grid.Row="3" Classes="secondary" Text="Dropped frames" />
-                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding DroppedFrames, Mode=OneWay}" />
-                    <TextBlock Grid.Row="4" Classes="secondary" Text="Resolution" />
-                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Resolution, Mode=OneWay}" />
-                    <TextBlock Grid.Row="5" Classes="secondary" Text="CPU" />
-                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Cpu, Mode=OneWay}" />
-                    <TextBlock Grid.Row="6" Classes="secondary" Text="RAM" />
-                    <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding Ram, Mode=OneWay}" />
-                    <TextBlock Grid.Row="7" Classes="secondary" Text="Machine load" />
-                    <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding MachineLoad, Mode=OneWay}" />
+        <Grid Grid.Row="1" Margin="24" ColumnDefinitions="3*,2*" ColumnSpacing="24">
+
+            <!-- What is on air, and what comes after it -->
+            <Grid RowDefinitions="Auto,Auto,*" RowSpacing="14">
+                <Border CornerRadius="12" ClipToBounds="True" Background="{StaticResource BackdropBrush}"
+                        BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1" Height="300">
+                    <Panel>
+                        <Image Source="{Binding Preview}" Stretch="Uniform" />
+                        <TextBlock Classes="secondary" Text="The preview starts when the stream does."
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   IsVisible="{Binding !HasPreview}" />
+                        <Border VerticalAlignment="Bottom" Background="#D9151519" Padding="16,10,16,12"
+                                IsVisible="{Binding NowPlaying, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <StackPanel Spacing="6">
+                                <TextBlock FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           Text="{Binding NowPlaying, Mode=OneWay, FallbackValue=''}" />
+                                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" Height="4" MinHeight="4" CornerRadius="2" />
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <TextBlock Classes="secondary" Text="{Binding Position, Mode=OneWay}" />
+                                    <TextBlock Grid.Column="1" Classes="secondary" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                                               Margin="16,0,0,0" Text="{Binding NextUp, Mode=OneWay, StringFormat='Next: {0}', FallbackValue=''}" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Panel>
+                </Border>
+
+                <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <TextBlock Classes="h2" Text="Queue" />
+                        <TextBlock Classes="secondary" Text="drag to reorder" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="quiet" Content="Shuffle what is left" Command="{Binding ShuffleCommand}" />
+                    <Button Grid.Column="2" Classes="outline" Content="Add videos…" Click="AddVideos" />
                 </Grid>
-            </Border>
 
-            <Border Classes="card">
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="secondary" Text="Bitrate, last minute" />
-                    <controls:Sparkline Values="{Binding BitrateHistory}" Height="52" />
+                <ListBox Grid.Row="2" x:Name="QueueList" Classes="playlist" ItemsSource="{Binding Queue}"
+                         IsVisible="{Binding HasQueue}">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:VideoItemViewModel">
+                            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+                                <PathIcon Classes="grip" VerticalAlignment="Center" Cursor="SizeAll" />
+                                <Border Grid.Column="1" Width="80" Height="45" CornerRadius="6" ClipToBounds="True" Margin="10,0,0,0"
+                                        Background="{StaticResource BackdropBrush}" VerticalAlignment="Center">
+                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}" />
+                                </Border>
+                                <TextBlock Grid.Column="2" Text="{Binding Name}" VerticalAlignment="Center"
+                                           Margin="14,0,0,0" TextTrimming="CharacterEllipsis"
+                                           FontWeight="{Binding IsOnAir, Converter={x:Static conv:BoolToWeightConverter.Instance}}" />
+                                <Panel Grid.Column="3" Margin="12,0" VerticalAlignment="Center">
+                                    <Border Classes="chip" Padding="10,3" Background="{StaticResource DangerMutedBrush}" IsVisible="{Binding IsOnAir}">
+                                        <TextBlock Text="On air" FontSize="12" Foreground="{StaticResource DangerBrush}" />
+                                    </Border>
+                                    <Border Classes="chip" Padding="10,3" Background="{StaticResource AccentMutedBrush}" IsVisible="{Binding IsNext}">
+                                        <TextBlock Text="Next" FontSize="12" />
+                                    </Border>
+                                </Panel>
+                                <Button Grid.Column="4" Classes="quiet" Padding="8" VerticalAlignment="Center"
+                                        ToolTip.Tip="Exclude from its source; include it again on the setup page"
+                                        IsVisible="{Binding !IsOnAir}"
+                                        Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).RemoveCommand}"
+                                        CommandParameter="{Binding}">
+                                    <PathIcon Width="12" Height="12" Data="{StaticResource CrossIcon}" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Grid.Row="2" Classes="secondary" Text="Nothing queued. Add videos, or drop them here."
+                           HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,20,0,0" IsVisible="{Binding !HasQueue}" />
+            </Grid>
+
+            <!-- How it is going -->
+            <ScrollViewer Grid.Column="1">
+                <StackPanel Spacing="12">
+                    <UniformGrid Columns="2" ColumnSpacing="12" RowSpacing="12">
+                        <Border Classes="tile">
+                            <StackPanel Spacing="2">
+                                <TextBlock Classes="label" Text="Bitrate" />
+                                <TextBlock Classes="value" Text="{Binding Bitrate, Mode=OneWay}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="tile">
+                            <StackPanel Spacing="2">
+                                <TextBlock Classes="label" Text="Frame rate" />
+                                <TextBlock Classes="value" Text="{Binding FrameRate, Mode=OneWay}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="tile">
+                            <StackPanel Spacing="2">
+                                <TextBlock Classes="label" Text="Dropped frames" />
+                                <TextBlock Classes="value" Text="{Binding DroppedFrames, Mode=OneWay}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="tile">
+                            <StackPanel Spacing="2">
+                                <TextBlock Classes="label" Text="Output" />
+                                <TextBlock Classes="value" Text="{Binding Resolution, Mode=OneWay}" />
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+
+                    <Border Classes="tile">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="label" Text="Bitrate, last minute" />
+                            <controls:Sparkline Values="{Binding BitrateHistory}" Height="56" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="tile">
+                        <Grid ColumnDefinitions="*,*,*">
+                            <StackPanel Spacing="2">
+                                <TextBlock Classes="label" Text="CPU" />
+                                <TextBlock Text="{Binding Cpu, Mode=OneWay}" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock Classes="label" Text="RAM" />
+                                <TextBlock Text="{Binding Ram, Mode=OneWay}" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="2">
+                                <TextBlock Classes="label" Text="Machine load" />
+                                <TextBlock Text="{Binding MachineLoad, Mode=OneWay}" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Classes="tile" Background="{StaticResource AccentMutedBrush}" IsVisible="{Binding IsTwitch}">
+                        <TextBlock Classes="secondary" Foreground="{StaticResource TextPrimaryBrush}"
+                                   Text="If this stream is a rerun, mark it as one in your Twitch dashboard." />
+                    </Border>
                 </StackPanel>
-            </Border>
-
-            <StackPanel Spacing="12">
-                <Button Classes="accent" Content="Skip" Command="{Binding SkipCommand}" HorizontalAlignment="Stretch" />
-                <Button Classes="danger" Content="Stop" Command="{Binding StopCommand}" HorizontalAlignment="Stretch" />
-            </StackPanel>
-
-            <Border Classes="card" Padding="20" Background="{StaticResource AccentMutedBrush}"
-                    IsVisible="{Binding IsTwitch}">
-                <TextBlock Classes="secondary" Foreground="{StaticResource TextPrimaryBrush}"
-                           Text="If this stream is a rerun, mark it as one in your Twitch dashboard." />
-            </Border>
-        </StackPanel>
+            </ScrollViewer>
+        </Grid>
     </Grid>
 </UserControl>
