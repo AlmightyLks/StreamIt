@@ -18,6 +18,9 @@ internal sealed class Session(ResumePoint? start)
     private readonly List<(string Video, TimeSpan Offset, TimeSpan Seek)> _played = [];
     private long _streamTimeMicroseconds = -1;
     private long _lastProgress = Stopwatch.GetTimestamp();
+    private double? _frameRate;
+    private double? _bitrateKbps;
+    private int? _droppedFrames;
 
     /// <summary>Where this session started, or null for the first video.</summary>
     public ResumePoint? Start => start;
@@ -35,14 +38,48 @@ internal sealed class Session(ResumePoint? start)
     /// <summary>Reads one line of ffmpeg's progress output.</summary>
     public void OnProgress(string line)
     {
-        const string key = "out_time_us=";
-        if (!line.StartsWith(key, StringComparison.Ordinal)
-            || !long.TryParse(line.AsSpan(key.Length), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var microseconds)
-            || microseconds <= Volatile.Read(ref _streamTimeMicroseconds))
+        var equals = line.IndexOf('=');
+        if (equals <= 0)
             return;
 
-        Volatile.Write(ref _streamTimeMicroseconds, microseconds);
-        Volatile.Write(ref _lastProgress, Stopwatch.GetTimestamp());
+        var value = line[(equals + 1)..];
+        switch (line[..equals])
+        {
+            // The stream time moving forward, which the watchdog watches.
+            case "out_time_us" when long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var microseconds)
+                && microseconds > Volatile.Read(ref _streamTimeMicroseconds):
+                Volatile.Write(ref _streamTimeMicroseconds, microseconds);
+                Volatile.Write(ref _lastProgress, Stopwatch.GetTimestamp());
+                break;
+
+            // What the sender is actually putting out, for the statistics.
+            case "fps" when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var frameRate):
+                lock (_lock)
+                    _frameRate = frameRate;
+                break;
+            case "bitrate" when value.EndsWith("kbits/s", StringComparison.Ordinal)
+                && double.TryParse(value[..^"kbits/s".Length], NumberStyles.Float, CultureInfo.InvariantCulture, out var bitrateKbps):
+                lock (_lock)
+                    _bitrateKbps = bitrateKbps;
+                break;
+            case "drop_frames" when int.TryParse(value, out var droppedFrames):
+                lock (_lock)
+                    _droppedFrames = droppedFrames;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The latest progress report: the frame rate and bitrate the sender is putting out, and how
+    /// many frames it has dropped so far.
+    /// </summary>
+    public (double? FrameRate, double? BitrateKbps, int? DroppedFrames) LatestProgress
+    {
+        get
+        {
+            lock (_lock)
+                return (_frameRate, _bitrateKbps, _droppedFrames);
+        }
     }
 
     /// <summary>

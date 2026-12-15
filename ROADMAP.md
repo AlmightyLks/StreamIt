@@ -74,19 +74,23 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Existing outputs are left as they are, so a run picks up where the last one stopped
   - A conversion writes to a `.part` file and moves it into place, so an interrupted run can't leave a broken file cached
 - [x] Folder source: every video file (`.mp4`, `.mkv`, `.mov`, `.webm` and other common formats), in name order, looping forever
-- [ ] Playlist that can change while live, with shuffle
+- [x] Playlist that can change while live, with shuffle
+  - Videos are asked for one at a time as the previous one ends, so an add, remove, reorder or shuffle applies from the next video on
   - Add, remove and reorder queued videos without stopping the stream
+  - The folder source still takes its snapshot per pass; the playlist is for live editing
   - The engine part; the controls come with the desktop app (Milestone 4), not the CLI
 - [x] Watchdog that restarts a stopped or stalled stream, waiting longer after each failure
   - A failure is the sender `ffmpeg` exiting, or the stream time not moving for 15 seconds, read from `ffmpeg`'s progress output
   - Waits of 1, 2, 4 … up to 60 seconds, back to 1 after a minute of healthy streaming; it retries forever, as a 24/7 stream should
   - Resumes the video that was on air, at the keyframe before where it stopped, so little is repeated and long videos don't start over
   - A wrong stream key is retried too: it looks the same as a temporary outage on the platform's side
-- [ ] Observability of stream quality, read live while streaming
+- [x] Observability of stream quality, read live while streaming
   - Packets dropped, bitrate, frame rate and resolution of what is actually sent
   - CPU and RAM use of Streamit and its `ffmpeg` processes, and how much of the machine they take (current load)
   - Read from `ffmpeg`'s progress output and the system, so the numbers are what leaves the machine, not the settings
-  - Shown in the CLI's `status` and the desktop app's live view; a basis for the watchdog to spot a struggling stream
+  - Resolution is the set output size when converting, or the first video's own probed size when sending unchanged
+  - Machine load is read from `/proc/loadavg` on Linux; the rest works anywhere
+  - Exposed as `Livestream.GetStatistics()`, for the CLI's `status` (Milestone 3) and the desktop app's live view (Milestone 4)
 - [x] Proper logging with Serilog
   - Log events with levels and named values (`Video`, `Offset`, `Delay` …), instead of plain console lines
   - The engine reports them through one hook and doesn't depend on Serilog; the CLI sets Serilog up, and the desktop app will with Milestone 4

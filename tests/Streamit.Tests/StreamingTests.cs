@@ -77,6 +77,55 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
+    public async Task StartAsync_ChangesToThePlaylist_PlayFromTheNextVideoOn()
+    {
+        var playlist = new Playlist();
+        playlist.Add(Clips.PathTo("a.mp4"));
+
+        var changed = false;
+        var log = await StreamAsync(playlist, log =>
+        {
+            if (!changed && log.Any(line => line.StartsWith("Playing ") && line.Contains("a.mp4")))
+            {
+                playlist.Add(Clips.PathTo("b.mp4"));
+                changed = true;
+            }
+            return Task.FromResult(changed && log.Any(line => line.StartsWith("Playing ") && line.Contains("b.mp4")));
+        });
+
+        changed.ShouldBeTrue();
+        log.ShouldContain(line => line.StartsWith("Playing ") && line.Contains("b.mp4"));
+        Restarts(log).ShouldBe([]);
+    }
+
+    [TestMethod]
+    public async Task StartAsync_RemovingAQueuedVideoWhileLive_PlaysWhatIsLeft()
+    {
+        // A long video on air leaves the time to take the next one out of the queue while it plays.
+        var onAir = _folder.PathTo("on-air.mp4");
+        if (!await TestVideos.TryCreateAsync(onAir, 3, TestContext.CancellationToken))
+            Assert.Inconclusive("ffmpeg is not installed.");
+
+        var playlist = new Playlist();
+        playlist.Add(onAir);
+        playlist.Add(Clips.PathTo("b.mp4"));
+
+        var removed = false;
+        var log = await StreamAsync(playlist, log =>
+        {
+            if (!removed && log.Any(line => line.StartsWith("Playing ") && line.Contains("on-air.mp4")))
+            {
+                playlist.Remove(Clips.PathTo("b.mp4"));
+                removed = true;
+            }
+            return Task.FromResult(removed && log.Count(line => line.StartsWith("Playing ") && line.Contains("on-air.mp4")) >= 2);
+        });
+
+        log.ShouldNotContain(line => line.StartsWith("Playing ") && line.Contains("b.mp4"));
+        Restarts(log).ShouldBe([]);
+    }
+
+    [TestMethod]
     public async Task StartAsync_SkipsFilesThatAreNotVideos()
     {
         await File.WriteAllTextAsync(_folder.PathTo("videos/a.mp4"), "not a video", TestContext.CancellationToken);
@@ -426,11 +475,16 @@ public sealed class StreamingTests : IDisposable
     {
         public int Loops { get; private set; }
 
-        public override async IAsyncEnumerable<string> GetVideosAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+        public override async Task<string?> GetNextVideoAsync(string? previous = null, CancellationToken cancellationToken = default)
         {
+            if (previous is not null)
+            {
+                await cancellation.CancelAsync(); // The pass is over
+                return null;
+            }
+
             Loops++;
-            yield return video;
-            await cancellation.CancelAsync();
+            return video;
         }
     }
 }

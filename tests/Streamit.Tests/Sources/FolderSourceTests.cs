@@ -112,6 +112,48 @@ public sealed class FolderSourceTests : IDisposable
     public void Path_IsTheFolderPassedIn() =>
         new FolderSource(_folder.Path).Path.ShouldBe(_folder.Path);
 
+    [TestMethod]
+    public async Task GetNextVideoAsync_WalksTheFolderInOrder_AndRestartsAtTheTop()
+    {
+        var a = CreateFile("a.mp4");
+        var b = CreateFile("b.mp4");
+        var source = new FolderSource(_folder.Path);
+
+        (await source.GetNextVideoAsync()).ShouldBe(a);
+        (await source.GetNextVideoAsync(a)).ShouldBe(b);
+        (await source.GetNextVideoAsync(b)).ShouldBeNull();
+        (await source.GetNextVideoAsync()).ShouldBe(a);
+    }
+
+    [TestMethod]
+    public async Task GetNextVideoAsync_EmptyFolder_HasNothing()
+    {
+        Directory.CreateDirectory(_folder.PathTo("empty"));
+
+        (await new FolderSource(_folder.PathTo("empty")).GetNextVideoAsync()).ShouldBeNull();
+    }
+
+    [TestMethod]
+    public async Task GetNextVideoAsync_NewPass_PicksUpFilesAddedAndSkipsRemovedOnes()
+    {
+        var a = CreateFile("a.mp4");
+        var source = new FolderSource(_folder.Path);
+        (await source.GetNextVideoAsync()).ShouldBe(a);
+        (await source.GetNextVideoAsync(a)).ShouldBeNull();
+
+        var b = CreateFile("b.mp4");
+
+        (await source.GetNextVideoAsync()).ShouldBe(a);
+        (await source.GetNextVideoAsync(a)).ShouldBe(b);
+    }
+
+    [TestMethod]
+    public async Task GetNextVideoAsync_MissingFolder_Throws()
+    {
+        await Should.ThrowAsync<DirectoryNotFoundException>(async () =>
+            await new FolderSource(_folder.PathTo("none")).GetNextVideoAsync());
+    }
+
     private async Task<List<string>> ListVideosAsync(string? folder = null) =>
         await new FolderSource(folder ?? _folder.Path)
             .GetVideosAsync(TestContext.CancellationToken)

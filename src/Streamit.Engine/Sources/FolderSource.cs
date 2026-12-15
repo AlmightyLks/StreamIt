@@ -18,7 +18,10 @@ public class FolderSource(string path) : LivestreamSource
 
     public string Path { get; init; } = path;
 
-    public override async IAsyncEnumerable<string> GetVideosAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    /// <summary>This pass's listing, so one pass plays one snapshot of the folder.</summary>
+    private string[] pass = [];
+
+    public async IAsyncEnumerable<string> GetVideosAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var videos = Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories)
             .Where(file => VideoExtensions.Contains(System.IO.Path.GetExtension(file)))
@@ -29,5 +32,18 @@ public class FolderSource(string path) : LivestreamSource
             cancellationToken.ThrowIfCancellationRequested();
             yield return video;
         }
+    }
+
+    public override async Task<string?> GetNextVideoAsync(string? previous = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // A new pass reads the folder again, so files added or removed show up when it starts over.
+        // previous not being in the listing means it is gone, and the pass starts over from the top.
+        if (previous is null || !pass.Contains(previous, StringComparer.Ordinal))
+            pass = await GetVideosAsync(cancellationToken).ToArrayAsync(cancellationToken);
+
+        var index = previous is null ? -1 : Array.IndexOf(pass, previous);
+        return index + 1 < pass.Length ? pass[index + 1] : null;
     }
 }

@@ -21,6 +21,9 @@ public class Livestream
     /// <summary>The size of the first video actually played, which the stream takes when videos are sent unchanged.</summary>
     private VideoSize? firstVideoSize;
 
+    /// <summary>The session on air, whose progress the statistics read; null while none is running.</summary>
+    private volatile Session? currentSession;
+
     /// <summary>
     /// How fast to send, as a multiple of real time. Only tests change it, to run quicker.
     /// </summary>
@@ -78,6 +81,7 @@ public class Livestream
     /// </summary>
     private async Task<string?> RunSessionAsync(Session session, CancellationToken cancellationToken)
     {
+        currentSession = session;
         var hasVideos = true;
         var stalled = false;
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -139,6 +143,7 @@ public class Livestream
         }
         finally
         {
+            currentSession = null;
             await watchCts.CancelAsync();
             await watching;
         }
@@ -389,6 +394,71 @@ public class Livestream
     }
 
     /// <summary>
+    /// What the stream is doing right now: the bitrate and frame rate actually going out, frames the
+    /// sender has dropped, the size the video is sent at, and the CPU and RAM Streamit and its ffmpeg
+    /// processes take, with the machine's load where the system reports one. Nulls where nothing has
+    /// been sent yet or the system doesn't say.
+    /// </summary>
+    public StreamStatistics GetStatistics()
+    {
+        var (frameRate, bitrateKbps, droppedFrames) = currentSession?.LatestProgress ?? (null, null, null);
+        var (cpuPercent, ramBytes) = MeasureCpuAndRam(OwnAndFfmpegProcessIds());
+
+        return new StreamStatistics(
+            bitrateKbps,
+            frameRate,
+            droppedFrames,
+            Settings.Resolution ?? firstVideoSize,
+            cpuPercent,
+            ramBytes,
+            SystemLoad.Read());
+    }
+
+    /// <summary>Streamit's own process and every ffmpeg process on the machine, which are its own.</summary>
+    private static IEnumerable<int> OwnAndFfmpegProcessIds()
+    {
+        yield return Environment.ProcessId;
+
+        foreach (var process in Process.GetProcessesByName("ffmpeg"))
+            using (process)
+                yield return process.Id;
+    }
+
+    /// <summary>
+    /// The processes' share of the machine's CPU — each one's processor time over its lifetime, over
+    /// every core — and their RAM use. Processes that are gone, or go while being measured, are just
+    /// left out.
+    /// </summary>
+    internal static (double? CpuPercent, long? RamBytes) MeasureCpuAndRam(IEnumerable<int> processIds)
+    {
+        double? cpuPercent = null;
+        long? ramBytes = null;
+
+        foreach (var processId in processIds)
+        {
+            Process? process = null;
+            try
+            {
+                process = Process.GetProcessById(processId);
+                var age = DateTime.Now - process.StartTime;
+                if (age > TimeSpan.Zero)
+                    cpuPercent = (cpuPercent ?? 0) + process.TotalProcessorTime.TotalSeconds / age.TotalSeconds / Environment.ProcessorCount * 100;
+                ramBytes = (ramBytes ?? 0) + process.WorkingSet64;
+            }
+            catch (SystemException)
+            {
+                // The process is gone, or went while being measured.
+            }
+            finally
+            {
+                process?.Dispose();
+            }
+        }
+
+        return (cpuPercent, ramBytes);
+    }
+
+    /// <summary>
     /// Plays the playlist into the sender again and again. Returns false if no video can be played.
     /// </summary>
     private async Task<bool> FeedAsync(Stream sender, Session session, CancellationToken ct)
@@ -400,9 +470,13 @@ public class Livestream
         {
             var playedAny = false;
             var passedResume = false;
+            string? previous = null;
 
-            await foreach (var video in Source.GetVideosAsync(ct))
+            // The source is asked for the next video each time, so changes to it show from the
+            // next video on; null means the pass is over and it starts from the top.
+            while (await Source.GetNextVideoAsync(previous, ct) is { } video)
             {
+                previous = video;
                 // After a restart, skip ahead to the video that was playing.
                 if (resume is not null && video != resume.Video)
                     continue;
@@ -430,6 +504,11 @@ public class Livestream
                     foreach (var problem in format.Problems)
                         Warn("{Video}: {Problem}", video, problem);
                 }
+
+                // The size the stream sends, for the statistics: the first video's own, unless a size
+                // is set. Re-encoding without a size keeps the video's own size, so viewers see it either way.
+                if (firstVideoSize is null && await ProbeFormatInfoAsync(video, ct) is { } probed)
+                    firstVideoSize = probed.Size;
 
                 // Copying can only start at a keyframe, so start exactly at the one before where it stopped.
                 var seek = stoppedAt > TimeSpan.Zero ? await GetKeyframeBeforeAsync(video, stoppedAt, ct) : TimeSpan.Zero;
