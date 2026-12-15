@@ -15,6 +15,12 @@ public class Livestream
     public required LivestreamSettings Settings { get; set; }
     public Action<LogEntry>? Log { get; set; }
 
+    /// <summary>Videos whose format was already checked and warned about, so each is warned about once.</summary>
+    private readonly HashSet<string> formatChecked = [];
+
+    /// <summary>The size of the first video actually played, which the stream takes when videos are sent unchanged.</summary>
+    private VideoSize? firstVideoSize;
+
     /// <summary>
     /// How fast to send, as a multiple of real time. Only tests change it, to run quicker.
     /// </summary>
@@ -228,6 +234,11 @@ public class Livestream
     /// </summary>
     internal sealed record Timeline(IReadOnlyDictionary<string, (TimeSpan Start, TimeSpan End)> Streams);
 
+    /// <summary>
+    /// A video's own format: its size, and each problem the platforms won't take when it is played unchanged.
+    /// </summary>
+    internal sealed record VideoFormat(VideoSize Size, IReadOnlyList<string> Problems);
+
     /// <param name="readWholeUpTo">Videos up to this long are read in full; longer ones only at their start and end.</param>
     internal static async Task<Timeline?> GetTimelineAsync(string video, CancellationToken ct, double readWholeUpTo = 30)
     {
@@ -296,6 +307,111 @@ public class Livestream
         return result.StandardOutput;
     }
 
+    /// <summary>Longest stretch between keyframes the platforms take on a stream sent unchanged.</summary>
+    internal static readonly TimeSpan MaxKeyframeGap = TimeSpan.FromSeconds(4);
+
+    /// <summary>Highest video bitrate Twitch takes on most channels.</summary>
+    internal const int TwitchMaxBitrateKbps = 6000;
+
+    /// <summary>
+    /// What the platforms won't take about a video sent unchanged: keyframes too far apart, a size that
+    /// differs from <paramref name="reference"/>, the stream's first video, or a bitrate over Twitch's cap.
+    /// Each problem is one line of a warning; null when the file can't be read or has no video.
+    /// </summary>
+    internal static async Task<VideoFormat?> GetFormatAsync(string video, VideoSize? reference, CancellationToken ct)
+    {
+        var info = await ProbeFormatInfoAsync(video, ct);
+        if (info is not { } format)
+            return null;
+
+        var times = (await ProbeKeyframesAsync(video, ct)).Order().Prepend(TimeSpan.Zero).ToList();
+        var gap = times.Zip(times.Skip(1), (earlier, later) => later - earlier)
+            .DefaultIfEmpty(TimeSpan.Zero).Max();
+
+        var problems = new List<string>();
+        if (gap > MaxKeyframeGap)
+            problems.Add($"keyframes can be {gap.TotalSeconds:0.#} s apart; platforms ask for {MaxKeyframeGap.TotalSeconds:0} s or less");
+        if (reference is { } size && format.Size != size)
+            problems.Add($"its size {format.Size} differs from the first video's {size}, which the stream keeps");
+        if (format.BitrateKbps is { } kbps && kbps > TwitchMaxBitrateKbps)
+            problems.Add($"its video bitrate is about {kbps:0} kbit/s, over Twitch's cap of {TwitchMaxBitrateKbps}");
+
+        return new VideoFormat(format.Size, problems);
+    }
+
+    /// <summary>Reads a video's size and bitrate; its stream's own bitrate when there is one, the file's otherwise.</summary>
+    private static async Task<(VideoSize Size, int? BitrateKbps)?> ProbeFormatInfoAsync(string video, CancellationToken ct)
+    {
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                  // Only log errors
+                "-select_streams", "v:0",                       // The video
+                "-show_entries", "stream=width,height,bit_rate:format=bit_rate", // Its size and bitrate
+                "-of", "compact",                               // One line per stream and one for the file, as key=value pairs
+                video,                                          // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        int? width = null, height = null, streamBitrate = null, fileBitrate = null;
+
+        foreach (var line in result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var fields = line.Split('|').Skip(1)
+                .Select(field => field.Split('=', 2))
+                .Where(pair => pair.Length == 2)
+                .ToDictionary(pair => pair[0], pair => pair[1]);
+
+            int? Value(string name) => fields.TryGetValue(name, out var text)
+                && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
+
+            if (line.StartsWith("stream|"))
+                (width, height, streamBitrate) = (Value("width"), Value("height"), Value("bit_rate"));
+            else if (line.StartsWith("format|"))
+                fileBitrate = Value("bit_rate");
+        }
+
+        // ffprobe reports the bitrate in bits per second.
+        int? bitrateKbps = (streamBitrate ?? fileBitrate) is { } bits ? bits / 1000 : null;
+
+        return width is { } w && height is { } h
+            ? (new VideoSize(w, h), bitrateKbps)
+            : null;
+    }
+
+    /// <summary>Lists the times of a video's keyframes, reading every packet but decoding nothing.</summary>
+    private static async Task<IReadOnlyList<TimeSpan>> ProbeKeyframesAsync(string video, CancellationToken ct)
+    {
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                  // Only log errors
+                "-select_streams", "v:0",                       // The video
+                "-show_entries", "packet=pts_time,flags",       // Each packet's time and flags; a keyframe's flags start with K
+                "-of", "compact",                               // One line per packet, as key=value pairs
+                video,                                          // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        var keyframes = new List<TimeSpan>();
+
+        foreach (var line in result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!line.StartsWith("packet|") || !line.Contains("flags=K"))
+                continue;
+
+            var fields = line.Split('|').Skip(1)
+                .Select(field => field.Split('=', 2))
+                .Where(pair => pair.Length == 2)
+                .ToDictionary(pair => pair[0], pair => pair[1]);
+
+            if (double.TryParse(fields.GetValueOrDefault("pts_time"), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+                keyframes.Add(TimeSpan.FromSeconds(seconds));
+        }
+
+        return keyframes;
+    }
+
     /// <summary>
     /// Plays the playlist into the sender again and again. Returns false if no video can be played.
     /// </summary>
@@ -328,6 +444,16 @@ public class Livestream
                 // Stopped at its very end: go on with the next video.
                 if (stoppedAt > TimeSpan.Zero && stoppedAt >= timeline.Streams.Values.Max(stream => stream.End) - TimeSpan.FromSeconds(0.25))
                     continue;
+
+                // When the video's own format is what the platforms see, warn once about what they won't take.
+                // Re-encoding fixes every one of these, so there is nothing to warn about then.
+                if (Settings.VideoBitrateKbps is null && formatChecked.Add(video)
+                    && await GetFormatAsync(video, firstVideoSize, ct) is { } format)
+                {
+                    firstVideoSize ??= format.Size;
+                    foreach (var problem in format.Problems)
+                        Warn("{Video}: {Problem}", video, problem);
+                }
 
                 // Copying can only start at a keyframe, so start exactly at the one before where it stopped.
                 var seek = stoppedAt > TimeSpan.Zero ? await GetKeyframeBeforeAsync(video, stoppedAt, ct) : TimeSpan.Zero;

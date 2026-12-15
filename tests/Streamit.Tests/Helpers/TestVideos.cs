@@ -16,7 +16,8 @@ internal static class TestVideos
         CancellationToken ct,
         string pattern = "testsrc2",
         string size = "320x240",
-        int keyframeSeconds = 1)
+        int keyframeSeconds = 1,
+        int? videoBitrateKbps = null)
     {
         var length = seconds.ToString(CultureInfo.InvariantCulture);
 
@@ -33,6 +34,16 @@ internal static class TestVideos
                     "-c:v", "libx264",              // H.264 video
                     "-pix_fmt", "yuv420p",          // Common colour format
                     "-g", $"{keyframeSeconds * 30}",    // Keyframe every this many frames
+                    .. videoBitrateKbps is { } kbps
+                        ? new[]                     // Constant bitrate, as the platforms ask for
+                        {
+                            "-b:v", $"{kbps}k",
+                            "-minrate", $"{kbps}k",
+                            "-maxrate", $"{kbps}k",
+                            "-bufsize", $"{kbps}k",
+                            "-x264-params", "nal-hrd=cbr",
+                        }
+                        : Array.Empty<string>(),
                     "-c:a", "aac",                  // AAC audio
                     "-ac", "2",                     // Stereo
                     path,                           // Output file

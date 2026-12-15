@@ -89,6 +89,19 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
+    public async Task StartAsync_UnchangedFormat_WarnsAboutEachProblemOnce()
+    {
+        await TestVideos.TryCreateAsync(_folder.PathTo("videos/big.mp4"), 1.5, TestContext.CancellationToken, size: "640x480");
+        File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/a.mp4"));
+
+        // One pass over both videos is 3 s, so a little more covers a second play of the second video.
+        var log = await StreamAsync(new FolderSource(_folder.PathTo("videos")), until: _ => OutputReachesAsync(3.2));
+
+        log.Count(line => line.Contains("big.mp4") && line.Contains("differs from the first video's 320x240")).ShouldBe(1);
+        log.ShouldNotContain(line => line.Contains("a.mp4") && line.Contains("differs"));
+    }
+
+    [TestMethod]
     public async Task StartAsync_NoVideos_LogsAndStops()
     {
         var log = await StreamAsync(new FolderSource(_folder.Path));

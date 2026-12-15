@@ -59,8 +59,9 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Frames are dropped or repeated to hold one steady rate, for a mix of 30 and 60 fps files
   - Both need `--bitrate`: copying the files unchanged can't change their size or rate
   - Without them, the stream takes the first video's size and frame rate
-- [ ] Check each file's format with `ffprobe`, and warn about files the platforms won't take as they are
+- [x] Check each file's format with `ffprobe`, and warn about files the platforms won't take as they are
   - Keyframes over 4 seconds apart, a different resolution, a bitrate over Twitch's cap
+  - Only when the files' own video is sent unchanged; re-encoding fixes all three
 - [ ] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds (720p preset for slower uploads, hardware encoding if available)
 - [ ] Cache converted files
 - [x] Folder source: every video file (`.mp4`, `.mkv`, `.mov`, `.webm` and other common formats), in name order, looping forever
