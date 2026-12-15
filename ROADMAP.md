@@ -98,10 +98,13 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [ ] Stream key from an owner-only file
 - [ ] `init`, `prepare`, `run`, `status`, `skip`, `stop`, `service install`
 - [ ] `status`, `skip` and `stop` talk to the running stream over a local Unix socket
-- [ ] Read a JSON input file as an alternative to command-line arguments (`--config streamit.json`)
-  - Holds what the options hold today: folder, destination, bitrate, resolution, frame rate, log folder
-  - An option given on the command line wins over the file
-  - How to build it is still open
+- [x] Read a JSON input file as an alternative to command-line arguments (`--config streamit.json`)
+  - `folder`, `destination` (`local`, `youtube` or `twitch`), `port`, `bitrate`, `resolution`, `fps` and `logFolder`, all optional; comments and trailing commas are allowed
+  - An option given on the command line wins over the file; relative folders in the file are relative to the file
+  - Stream keys are not allowed in it, so it is safe to share: they still come from an option or an environment variable
+  - A misspelled or unknown field is an error, not silently ignored
+  - Read with `System.Text.Json` source generation, so it works with AOT; the engine holds it, so the desktop app can use it too
+  - A JSON Schema for editor suggestions is possible later
 - [ ] Watched video folder, logs to standard output
 - [ ] Planned restart before Twitch's 48-hour limit
 - [ ] Docker image
