@@ -60,7 +60,8 @@ jobs:
       - name: Test
         run: >-
           dotnet test --solution Streamit.slnx --configuration Release --no-build
-          --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
+          --coverage --coverage-settings tests/coverage.config
+          --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
 
       - name: Publish CLI (Native AOT)
         run: dotnet publish src/Streamit.Cli --configuration Release --runtime ${{ matrix.rid }} --output publish/cli
