@@ -10,5 +10,4 @@ public sealed record StreamStatistics(
     int? DroppedFrames,     // Frames the sender has dropped so far
     VideoSize? Resolution,  // The size the video is sent at
     double? CpuPercent,     // Streamit's and its ffmpeg processes' share of the machine's CPU
-    long? RamBytes,         // Their RAM use
-    double? Load);          // The machine's 1-minute load average, where the system reports one
+    long? RamBytes);        // Their RAM use

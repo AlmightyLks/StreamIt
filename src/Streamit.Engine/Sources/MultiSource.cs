@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Streamit.Engine.Sources;
 
 /// <summary>
@@ -8,18 +10,22 @@ public sealed class MultiSource(IReadOnlyList<LivestreamSource> sources) : Lives
 {
     public IReadOnlyList<LivestreamSource> Sources { get; } = sources;
 
-    /// <summary>The source the last video came from.</summary>
-    private int current;
+    /// <summary>
+    /// The source each video given out came from, so asking again what follows a video gives the
+    /// same answer: the stream asks ahead to get the next video ready while one plays.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, int> _from = new(StringComparer.Ordinal);
 
     protected override async Task<string?> NextAsync(string? previous, CancellationToken cancellationToken)
     {
-        if (previous is null)
-            current = 0;
-
-        // The source on air goes on after previous; the ones after it start from their top.
-        for (; current < Sources.Count; current++, previous = null)
+        // The source previous came from goes on after it; the ones after that start from their top.
+        var start = previous is not null && _from.TryGetValue(previous, out var from) ? from : 0;
+        for (var current = start; current < Sources.Count; current++, previous = null)
             if (await Sources[current].GetNextVideoAsync(previous, cancellationToken) is { } next)
+            {
+                _from[next] = current;
                 return next;
+            }
 
         return null;
     }

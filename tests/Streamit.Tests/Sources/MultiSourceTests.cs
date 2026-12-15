@@ -32,6 +32,21 @@ public sealed class MultiSourceTests
     }
 
     [TestMethod]
+    public async Task GetNextVideoAsync_AskedAgain_GivesTheSameAnswer()
+    {
+        // The stream asks ahead for the next video while one plays, then asks again when it ends.
+        var source = new MultiSource([Queue("a1"), Queue("b1", "b2")]);
+
+        (await source.GetNextVideoAsync()).ShouldBe("a1");
+        (await source.GetNextVideoAsync("a1")).ShouldBe("b1");
+        (await source.GetNextVideoAsync("a1")).ShouldBe("b1");
+        (await source.GetNextVideoAsync("b1")).ShouldBe("b2");
+        (await source.GetNextVideoAsync("b2")).ShouldBeNull();
+        (await source.GetNextVideoAsync()).ShouldBe("a1");
+        (await source.GetNextVideoAsync("b2")).ShouldBeNull();
+    }
+
+    [TestMethod]
     public async Task GetNextVideoAsync_NoSources_HasNothing() =>
         (await new MultiSource([]).GetNextVideoAsync()).ShouldBeNull();
 

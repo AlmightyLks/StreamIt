@@ -5,6 +5,7 @@ using CliWrap;
 using CliWrap.Buffered;
 using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
+using Streamit.Engine.YouTube;
 
 namespace Streamit.Engine;
 
@@ -14,6 +15,12 @@ public class Livestream
     public required LivestreamDestination Destination { get; set; }
     public required LivestreamSettings Settings { get; set; }
     public Action<LogEntry>? Log { get; set; }
+
+    /// <summary>
+    /// Plays videos that are YouTube links, as a streamed <see cref="YouTubeSource"/> gives them.
+    /// Without it, such videos are skipped.
+    /// </summary>
+    public YtDlp? YtDlp { get; set; }
 
     /// <summary>Videos whose format was already checked and warned about, so each is warned about once.</summary>
     private readonly HashSet<string> formatChecked = [];
@@ -51,7 +58,11 @@ public class Livestream
     /// </summary>
     public Task StartAsync(CancellationToken cancellationToken = default) => StartAsync(resume: null, cancellationToken);
 
-    internal async Task StartAsync(ResumePoint? resume, CancellationToken cancellationToken)
+    /// <summary>
+    /// Like <see cref="StartAsync(CancellationToken)"/>, but starts at the given video and how far into it;
+    /// from the first video when that video is no longer in the source.
+    /// </summary>
+    public async Task StartAsync(ResumePoint? resume, CancellationToken cancellationToken)
     {
         var failuresInARow = 0;
 
@@ -123,7 +134,7 @@ public class Livestream
                     "-f", "mpegts",                         // Input is MPEG-TS
                     "-i", "pipe:0",                         // Read it from standard input, written by the feeders
                     .. GetVideoArguments(),                 // Copy or re-encode the video
-                    "-c:a", "copy",                         // Pass audio through unchanged
+                    .. GetAudioArguments(),                 // Copy the sound, or turn it down
                     .. Destination.GetOutputArguments(),    // Where the stream goes
                 ])
                 .WithStandardInputPipe(PipeSource.Create(async (input, ct) => hasVideos = await FeedAsync(input, session, ct)))
@@ -400,7 +411,7 @@ public class Livestream
     /// <summary>
     /// What the stream is doing right now: the bitrate and frame rate actually going out, frames the
     /// sender has dropped, the size the video is sent at, and the CPU and RAM Streamit and its ffmpeg
-    /// processes take, with the machine's load where the system reports one. Nulls where nothing has
+    /// processes take. Nulls where nothing has
     /// been sent yet or the system doesn't say.
     /// </summary>
     public StreamStatistics GetStatistics()
@@ -414,8 +425,7 @@ public class Livestream
             droppedFrames,
             Settings.Resolution ?? firstVideoSize,
             cpuPercent,
-            ramBytes,
-            SystemLoad.Read());
+            ramBytes);
     }
 
     /// <summary>
@@ -481,6 +491,7 @@ public class Livestream
     {
         var ends = new Dictionary<string, TimeSpan>(); // Where each kind of stream has got to
         var resume = session.Start;
+        Task<Ready?>? ahead = null;                    // The next streamed video, got ready while one plays
 
         while (!ct.IsCancellationRequested)
         {
@@ -497,11 +508,15 @@ public class Livestream
                 if (resume is not null && video != resume.Video)
                     continue;
 
-                if (await GetTimelineAsync(video, ct) is not { } timeline)
-                {
-                    Warn("Skipping {Video}: could not read its duration.", video);
+                // A YouTube link plays from the links yt-dlp gives for it now; a file plays itself.
+                // A streamed video was likely got ready while the one before played: looking it up
+                // takes seconds, and the stream would stall for them.
+                var ready = ahead is { } pending ? await pending : null;
+                ahead = null;
+                if (ready is null || ready.Video != video || Stopwatch.GetElapsedTime(ready.At) > ReadyFor)
+                    ready = await GetReadyAsync(video, ct);
+                if (ready is not { Inputs: var inputs, Timeline: var timeline })
                     continue;
-                }
 
                 var stoppedAt = resume?.Position ?? TimeSpan.Zero;
                 resume = null;
@@ -513,8 +528,9 @@ public class Livestream
 
                 // When the video's own format is what the platforms see, warn once about what they won't take.
                 // Re-encoding fixes every one of these, so there is nothing to warn about then.
-                if (Settings.VideoBitrateKbps is null && formatChecked.Add(video)
-                    && await GetFormatAsync(video, firstVideoSize, ct) is { } format)
+                // A streamed video isn't checked: that would read all of it over the network.
+                if (Settings.VideoBitrateKbps is null && inputs is [var file] && !YtDlp.IsWebAddress(file) && formatChecked.Add(video)
+                    && await GetFormatAsync(file, firstVideoSize, ct) is { } format)
                 {
                     firstVideoSize ??= format.Size;
                     foreach (var problem in format.Problems)
@@ -523,11 +539,11 @@ public class Livestream
 
                 // The size the stream sends, for the statistics: the first video's own, unless a size
                 // is set. Re-encoding without a size keeps the video's own size, so viewers see it either way.
-                if (firstVideoSize is null && await ProbeFormatInfoAsync(video, ct) is { } probed)
+                if (firstVideoSize is null && await ProbeFormatInfoAsync(inputs[0], ct) is { } probed)
                     firstVideoSize = probed.Size;
 
                 // Copying can only start at a keyframe, so start exactly at the one before where it stopped.
-                var seek = stoppedAt > TimeSpan.Zero ? await GetKeyframeBeforeAsync(video, stoppedAt, ct) : TimeSpan.Zero;
+                var seek = stoppedAt > TimeSpan.Zero ? await GetKeyframeBeforeAsync(inputs[0], stoppedAt, ct) : TimeSpan.Zero;
 
                 // Start as early as possible without any of its streams overlapping the previous video's.
                 // Part-way in, the cut starts at its keyframe, which ffmpeg moves to zero.
@@ -538,13 +554,17 @@ public class Livestream
                 // A skip ends this video's feeder early; the sender and the loop carry on with the next.
                 using var cut = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 skipping = cut;
+                ahead = GetNextReadyAsync(video, ct);
+                var written = new FeederProgress();
+                var skipped = false;
                 try
                 {
-                    await PlayAsync(video, offset, seek, sender, cut.Token);
+                    await PlayAsync(video, inputs, offset, seek, sender, written, ct, cut.Token);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     Info("Skipped {Video}.", video);
+                    skipped = true;
                 }
                 finally
                 {
@@ -557,9 +577,17 @@ public class Livestream
                     ? TimeSpan.FromMilliseconds(10) - timeline.Streams.Values.Min(stream => stream.Start)
                     : TimeSpan.Zero;
 
+                // A skipped video ends where its feeder got to, not at its own end: the next one goes
+                // straight after what was sent. The margin covers the time between reports.
                 foreach (var (kind, span) in timeline.Streams)
-                    ends[kind] = offset + span.End - seek + shift;
+                    ends[kind] = skipped
+                        ? offset + written.Time + written.Margin
+                        : offset + span.End - seek + shift;
                 playedAny = true;
+
+                // The source is asked one thing at a time: the look ahead finishes before the next question.
+                if (ahead is not null)
+                    await ahead;
             }
 
             if (resume is not null)
@@ -580,7 +608,210 @@ public class Livestream
         return true;
     }
 
-    private async Task PlayAsync(string video, TimeSpan offset, TimeSpan seek, Stream sender, CancellationToken ct)
+    /// <summary>
+    /// The sender's sound: passed through unchanged at full volume, else turned down to
+    /// <see cref="LivestreamSettings.VolumePercent"/> and encoded again as AAC.
+    /// </summary>
+    private IEnumerable<string> GetAudioArguments() =>
+        Math.Clamp(Settings.VolumePercent, 0, 100) is var volume and < 100
+            ?
+            [
+                "-af", $"volume={(volume / 100.0).ToString("0.##", CultureInfo.InvariantCulture)}", // Turn the sound down
+                "-c:a", "aac",                                                                    // AAC audio
+                "-b:a", $"{VideoConvert.AudioBitrateKbps}k",                                      // At one bitrate
+            ]
+            : ["-c:a", "copy"];                                                                   // Pass the sound through unchanged
+
+    /// <summary>A video ready to play: what ffmpeg reads for it, and its streams' spans.</summary>
+    private sealed record Ready(string Video, IReadOnlyList<string> Inputs, Timeline Timeline, long At);
+
+    /// <summary>
+    /// How long a streamed video got ready ahead stays usable. YouTube's links last hours, but a
+    /// long video before it can outlast them, so an older one is looked up again.
+    /// </summary>
+    private static readonly TimeSpan ReadyFor = TimeSpan.FromHours(1);
+
+    /// <summary>A video's inputs and spans; null, with a warning, when it can't be played.</summary>
+    private async Task<Ready?> GetReadyAsync(string video, CancellationToken ct)
+    {
+        if (await GetInputsAsync(video, ct) is not { } inputs)
+            return null;
+
+        if (await GetTimelineAsync(inputs, ct) is not { } timeline)
+        {
+            Warn("Skipping {Video}: could not read its duration.", video);
+            return null;
+        }
+
+        return new Ready(video, inputs, timeline, Stopwatch.GetTimestamp());
+    }
+
+    /// <summary>
+    /// Gets the video after <paramref name="video"/> ready while it plays, when it is streamed from
+    /// YouTube; files are ready at once. Null when there is nothing to get ready, or it failed: it is
+    /// tried again, with its warnings, when its turn comes.
+    /// </summary>
+    private async Task<Ready?> GetNextReadyAsync(string video, CancellationToken ct)
+    {
+        // Without yt-dlp nothing is streamed from YouTube, and the source is left alone.
+        if (YtDlp is not { } ytDlp)
+            return null;
+
+        try
+        {
+            // After the last video, the next pass starts from the first.
+            var next = await Source.GetNextVideoAsync(video, ct) ?? await Source.GetNextVideoAsync(null, ct);
+            if (next is null || !YtDlp.IsWebAddress(next))
+                return null;
+
+            var inputs = await ytDlp.GetStreamUrlsAsync(next, ct);
+            return await GetTimelineAsync(inputs, ct) is { } timeline ? new Ready(next, inputs, timeline, Stopwatch.GetTimestamp()) : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// What ffmpeg reads to play a video: the file itself, or for a YouTube link the links its picture
+    /// and sound play from right now. Null, with a warning, when it can't be played.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> GetInputsAsync(string video, CancellationToken ct)
+    {
+        if (!YtDlp.IsWebAddress(video))
+            return [video];
+
+        if (YtDlp is not { } ytDlp)
+        {
+            Warn("Skipping {Video}: playing from YouTube needs yt-dlp.", video);
+            return null;
+        }
+
+        try
+        {
+            return await ytDlp.GetStreamUrlsAsync(video, ct);
+        }
+        catch (InvalidOperationException e)
+        {
+            Warn("Skipping {Video}: {Error}", video, e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>The spans of every input's streams together, as one video; null when any can't be read.</summary>
+    internal static async Task<Timeline?> GetTimelineAsync(IReadOnlyList<string> inputs, CancellationToken ct)
+    {
+        if (inputs is [var single])
+            return await GetTimelineAsync(single, ct);
+
+        var timelines = await Task.WhenAll(inputs.Select(input => GetTimelineAsync(input, ct)));
+        if (timelines.Any(timeline => timeline is null))
+            return null;
+
+        return new Timeline(timelines.SelectMany(timeline => timeline!.Streams)
+            .GroupBy(stream => stream.Key, stream => stream.Value)
+            .ToDictionary(group => group.Key, group => (group.Min(span => span.Start), group.Max(span => span.End))));
+    }
+
+    /// <summary>
+    /// ffmpeg's arguments to read a video's inputs from <paramref name="seek"/> on: a file, or a YouTube
+    /// video's picture and sound, read in pieces so YouTube sends them fast.
+    /// </summary>
+    private static IEnumerable<string> InputArguments(IReadOnlyList<string> inputs, TimeSpan seek) =>
+    [
+        .. inputs.SelectMany(input => (string[])
+        [
+            .. seek > TimeSpan.Zero
+                ? ["-ss", seek.TotalSeconds.ToString("F3", CultureInfo.InvariantCulture)] // Start part-way in, at the keyframe before
+                : Array.Empty<string>(),
+            .. YtDlp.IsWebAddress(input)
+                ? [
+                    "-request_size", "10485760",    // Ask in 10 MB pieces: YouTube slows one long request to about real time
+                    "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "10", // Ride out network drops
+                ]
+                : Array.Empty<string>(),
+            "-i", input,                            // The video to play, or its picture or its sound
+        ]),
+        .. inputs.Count > 1
+            ? ["-map", "0:v:0", "-map", "1:a:0"]    // Picture from the first, sound from the second
+            : Array.Empty<string>(),
+    ];
+
+    /// <summary>
+    /// How many times faster than real time a video arrives, read the way the stream reads it: the
+    /// first <paramref name="sample"/> of it, or all of a shorter one. Below 1, the stream would run
+    /// dry while it plays. Null when the video can't be read.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A YouTube link could not be turned into playable links.</exception>
+    public static async Task<double?> MeasureReadSpeedAsync(string video, YtDlp? ytDlp, TimeSpan sample, CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<string> inputs = YtDlp.IsWebAddress(video)
+            ? await (ytDlp ?? throw new InvalidOperationException("Playing from YouTube needs yt-dlp.")).GetStreamUrlsAsync(video, cancellationToken)
+            : [video];
+
+        var length = await GetDurationAsync(inputs[0], cancellationToken);
+        if (length is not { TotalSeconds: > 0 } duration)
+            return null;
+        if (duration < sample)
+            sample = duration;
+
+        var started = Stopwatch.GetTimestamp();
+        var result = await Cli.Wrap("ffmpeg")
+            .WithArguments([
+                "-hide_banner",                             // Skip the version banner
+                "-loglevel", "error",                       // Only log errors
+                "-nostdin",                                 // Don't read keyboard input
+                .. InputArguments(inputs, TimeSpan.Zero),   // Read exactly as the stream does
+                "-t", sample.TotalSeconds.ToString("F3", CultureInfo.InvariantCulture), // This much of it
+                "-c", "copy",                               // Unchanged, so only the reading is timed
+                "-f", "null", "-",                          // And thrown away
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteAsync(cancellationToken);
+
+        var elapsed = Stopwatch.GetElapsedTime(started);
+        return result.ExitCode == 0 ? sample.TotalSeconds / Math.Max(elapsed.TotalSeconds, 0.001) : null;
+    }
+
+    /// <summary>How much of a video its feeder has written so far, from ffmpeg's progress reports.</summary>
+    private sealed class FeederProgress
+    {
+        /// <summary>The time between reports, and so how far behind the last report can be.</summary>
+        public static readonly TimeSpan Every = TimeSpan.FromSeconds(0.25);
+
+        public TimeSpan Time { get; private set; }
+
+        /// <summary>Whether the feeder finished and gave its last report, so <see cref="Time"/> is exact.</summary>
+        public bool Ended { get; private set; }
+
+        /// <summary>
+        /// Room to leave after a cut-off video, so the next can't overlap it: the last frame's length
+        /// after a final report, else what may have been written since the last one.
+        /// </summary>
+        public TimeSpan Margin => Ended ? TimeSpan.FromMilliseconds(50) : Every * 2;
+
+        /// <summary>Reads a progress line; false when the line is something else, like an error.</summary>
+        public bool Read(string line)
+        {
+            if (line == "progress=end")
+            {
+                Ended = true;
+                return true;
+            }
+
+            if (line.StartsWith("out_time_us=", StringComparison.Ordinal))
+            {
+                if (long.TryParse(line.AsSpan(12), CultureInfo.InvariantCulture, out var microseconds) && microseconds > 0)
+                    Time = TimeSpan.FromMicroseconds(microseconds);
+                return true;
+            }
+
+            return line.IndexOf('=') is > 0 and var at && line[..at].All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_');
+        }
+    }
+
+    private async Task PlayAsync(string video, IReadOnlyList<string> inputs, TimeSpan offset, TimeSpan seek, Stream sender, FeederProgress written, CancellationToken ct, CancellationToken skip)
     {
         if (seek > TimeSpan.Zero)
             Info("Playing {Video} at {Offset:hh\\:mm\\:ss}, from {Position:hh\\:mm\\:ss\\.ff}", video, offset, seek);
@@ -588,25 +819,33 @@ public class Livestream
             Info("Playing {Video} at {Offset:hh\\:mm\\:ss}", video, offset);
         var errors = new StringBuilder();
 
+        // A skip asks the feeder to finish, so it writes out what it has and says how far it got;
+        // one that doesn't finish soon is stopped outright.
+        using var force = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var forceAfterSkip = skip.Register(() => force.CancelAfter(TimeSpan.FromSeconds(3)));
+
         var result = await Cli.Wrap("ffmpeg")
             .WithArguments([
                 "-hide_banner",                             // Skip the version banner
                 "-loglevel", "error",                       // Only log errors
                 "-nostdin",                                 // Don't read keyboard input
-                .. seek > TimeSpan.Zero
-                    ? ["-ss", seek.TotalSeconds.ToString("F3", CultureInfo.InvariantCulture)] // Start part-way in, at the keyframe before
-                    : Array.Empty<string>(),
-                "-i", video,                                // The video to play
+                .. InputArguments(inputs, seek),             // The video, or its picture and its sound
                 "-c", "copy",                               // Pass video and audio through unchanged
                 "-output_ts_offset", offset.TotalSeconds.ToString("F6", CultureInfo.InvariantCulture), // Continue the timeline where the last video ended
                 "-f", "mpegts",                             // Output MPEG-TS, which can be joined end to end
                 "-mpegts_flags", "+initial_discontinuity",  // Mark the start as an intended break, not corruption
+                "-progress", "pipe:2",                      // Report how much is written, among the errors
+                "-stats_period", FeederProgress.Every.TotalSeconds.ToString(CultureInfo.InvariantCulture), // Often, so a skip knows where it cut
                 "pipe:1",                                   // Write to standard output, read by the sender
             ])
             .WithStandardOutputPipe(PipeTarget.ToStream(sender))
-            .WithStandardErrorPipe(PipeTarget.ToStringBuilder(errors))
+            .WithStandardErrorPipe(PipeTarget.ToDelegate(line =>
+            {
+                if (!written.Read(line))
+                    errors.AppendLine(line);
+            }))
             .WithValidation(CommandResultValidation.None)
-            .ExecuteAsync(ct);
+            .ExecuteAsync(force.Token, skip);
 
         if (result.ExitCode != 0)
             Warn("Feeder for {Video} exited with code {ExitCode}: {Errors}", video, result.ExitCode, errors.ToString().Trim());

@@ -77,6 +77,30 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
+    public async Task StartAsync_WithVolume_TurnsTheSoundDown()
+    {
+        await StreamAsync(new FolderSource(Clips.Path), until: _ => OutputReachesAsync(2.5));
+        var full = await MeanVolumeAsync(Output);
+        File.Delete(Output);
+
+        await StreamAsync(new FolderSource(Clips.Path), until: _ => OutputReachesAsync(2.5), new() { VolumePercent = 50 });
+        var half = await MeanVolumeAsync(Output);
+
+        // Half the amplitude is about 6 dB quieter.
+        (full - half).ShouldBe(6, tolerance: 1);
+    }
+
+    /// <summary>The sound's mean volume in dB, as ffmpeg's volumedetect measures it.</summary>
+    private async Task<double> MeanVolumeAsync(string file)
+    {
+        var result = await Cli.Wrap("ffmpeg")
+            .WithArguments(["-hide_banner", "-nostdin", "-i", file, "-map", "0:a", "-af", "volumedetect", "-f", "null", "-"])
+            .ExecuteBufferedAsync(TestContext.CancellationToken);
+        var line = result.StandardError.Split('\n').First(line => line.Contains("mean_volume:"));
+        return double.Parse(line[(line.IndexOf("mean_volume:") + 12)..].Replace("dB", "").Trim(), CultureInfo.InvariantCulture);
+    }
+
+    [TestMethod]
     public async Task StartAsync_ChangesToThePlaylist_PlayFromTheNextVideoOn()
     {
         var playlist = new Playlist();
@@ -103,7 +127,7 @@ public sealed class StreamingTests : IDisposable
     {
         // A long video on air leaves the time to take the next one out of the queue while it plays.
         var onAir = _folder.PathTo("on-air.mp4");
-        if (!await TestVideos.TryCreateAsync(onAir, 3, TestContext.CancellationToken))
+        if (!await TestVideos.TryCreateAsync(onAir, 10, TestContext.CancellationToken))
             Assert.Inconclusive("ffmpeg is not installed.");
 
         var playlist = new Playlist();
@@ -130,7 +154,7 @@ public sealed class StreamingTests : IDisposable
     {
         // A long video on air leaves the time to skip it while it plays.
         var onAir = _folder.PathTo("on-air.mp4");
-        if (!await TestVideos.TryCreateAsync(onAir, 3, TestContext.CancellationToken))
+        if (!await TestVideos.TryCreateAsync(onAir, 10, TestContext.CancellationToken))
             Assert.Inconclusive("ffmpeg is not installed.");
 
         var playlist = new Playlist();
@@ -155,6 +179,7 @@ public sealed class StreamingTests : IDisposable
         log[..next].Count(line => line.StartsWith("Playing ") && line.Contains("on-air.mp4"))
             .ShouldBe(1, "The skipped video must not come back before the next one plays");
         log[..next].ShouldNotContain(line => line.StartsWith("Feeder for "));
+        log[next].ShouldContain(" at 00:00:0", customMessage: "The next video goes right after the part of the skipped one that was sent, not after all of it");
         Restarts(log).ShouldBe([], "Skipping must not reconnect the sender");
         ShouldBeContinuous(await GetVideoTimestampsAsync(Output));
     }

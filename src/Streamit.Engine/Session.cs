@@ -4,9 +4,9 @@ using System.Globalization;
 namespace Streamit.Engine;
 
 /// <summary>
-/// Where a stream should pick up after a restart: a video and how far into it.
+/// Where a stream should pick up, after a restart or from an earlier run: a video and how far into it.
 /// </summary>
-internal sealed record ResumePoint(string Video, TimeSpan Position);
+public sealed record ResumePoint(string Video, TimeSpan Position);
 
 /// <summary>
 /// One run of the sender: how far its stream has got, and where in the stream each video was placed,

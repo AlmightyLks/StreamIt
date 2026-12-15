@@ -69,7 +69,6 @@ public sealed class ObservabilityTests : IDisposable
         stats.FrameRate.ShouldBeNull();
         stats.DroppedFrames.ShouldBeNull();
         stats.Resolution.ShouldBeNull();
-        stats.Load.ShouldBe(SystemLoad.Read());
         MeasureHasTheMachine(stats);
     }
 
@@ -78,14 +77,7 @@ public sealed class ObservabilityTests : IDisposable
     {
         var (cpuPercent, ramBytes) = Livestream.MeasureCpuAndRam([Environment.ProcessId, int.MaxValue]);
 
-        MeasureHasTheMachine(new StreamStatistics(null, null, null, null, cpuPercent, ramBytes, null));
-    }
-
-    [TestMethod]
-    public void ParseLoad_ReadsTheFirstLoadAverage()
-    {
-        SystemLoad.Parse("0.41 0.27 0.19 1/234 5678").ShouldBe(0.41);
-        SystemLoad.Parse("not a load average").ShouldBeNull();
+        MeasureHasTheMachine(new StreamStatistics(null, null, null, null, cpuPercent, ramBytes));
     }
 
     [TestMethod]

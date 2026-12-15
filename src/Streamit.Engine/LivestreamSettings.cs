@@ -25,4 +25,10 @@ public class LivestreamSettings
     /// set. Used only while <see cref="VideoBitrateKbps"/> is set.
     /// </summary>
     public VideoEncoder Encoder { get; set; } = VideoEncoder.Software;
+
+    /// <summary>
+    /// How loud the stream's sound is, from 0 (silent) to 100 (as the videos are). At 100 the sound
+    /// is passed through unchanged; below it, it is turned down and encoded again.
+    /// </summary>
+    public int VolumePercent { get; set; } = 100;
 }

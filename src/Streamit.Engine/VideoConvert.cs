@@ -11,7 +11,7 @@ namespace Streamit.Engine;
 public static class VideoConvert
 {
     /// <summary>Audio bitrate of converted videos, in kbit/s.</summary>
-    const int AudioBitrateKbps = 160;
+    internal const int AudioBitrateKbps = 160;
 
     /// <summary>
     /// Converts one video to H.264 and AAC at the profile's size, frame rate and bitrate, with a keyframe
