@@ -16,13 +16,20 @@ public partial class VideoItemViewModel : ViewModelBase
         Failed,
     }
 
-    public VideoItemViewModel(string path)
+    public VideoItemViewModel(string path, SourceViewModel? source = null)
     {
         Path = path;
+        Source = source;
         Name = System.IO.Path.GetFileName(path);
     }
 
     public string Path { get; }
+
+    /// <summary>The folder it comes from, or null for a video dropped in on its own.</summary>
+    public SourceViewModel? Source { get; }
+
+    /// <summary>The source's name, shown beside the video's.</summary>
+    public string SourceName => Source?.Name ?? "Added by hand";
 
     /// <summary>The file's name, without its folder.</summary>
     public string Name { get; }

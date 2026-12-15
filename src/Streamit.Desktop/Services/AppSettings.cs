@@ -13,7 +13,11 @@ public sealed record AppSettings
     public double? Height { get; init; }
     public bool? Maximized { get; init; }
     public string? Destination { get; init; }
+    /// <summary>The single video folder of older versions; read once into <see cref="Sources"/>.</summary>
     public string? Folder { get; init; }
+
+    /// <summary>The folders the playlist draws from, whether each is ticked, and what is left out of it.</summary>
+    public SavedSource[]? Sources { get; init; }
     public bool? SendUnchanged { get; init; }
     public string? Resolution { get; init; }
     public string? CustomResolution { get; init; }
@@ -54,6 +58,9 @@ public sealed record AppSettings
         }
     }
 }
+
+/// <summary>One saved source: its folder, whether it is ticked, and the videos excluded from it.</summary>
+public sealed record SavedSource(string Folder, bool Enabled, string[] Excluded);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(AppSettings))]

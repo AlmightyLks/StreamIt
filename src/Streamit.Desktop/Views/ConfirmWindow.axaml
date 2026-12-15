@@ -12,7 +12,7 @@
         <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="15" LineHeight="24" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
             <Button Content="Back" Click="Cancel" MinWidth="110" MinHeight="40" />
-            <Button Content="Go live" Click="Ok" MinWidth="110" MinHeight="40" Classes="accent" />
+            <Button x:Name="OkButton" Click="Ok" MinWidth="110" MinHeight="40" HorizontalContentAlignment="Center" />
         </StackPanel>
     </StackPanel>
 </Window>

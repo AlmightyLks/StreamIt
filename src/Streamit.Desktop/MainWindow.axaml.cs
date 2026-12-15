@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Streamit.Desktop.Services;
 using Streamit.Desktop.ViewModels;
+using Streamit.Desktop.Views;
 
 namespace Streamit.Desktop;
 
@@ -60,10 +61,15 @@ public partial class MainWindow : Window
 
     private void WatchLive()
     {
-        if (DataContext is not MainViewModel { Live: { } live } || ReferenceEquals(_watchedLive, live))
+        if (DataContext is not MainViewModel { Live: { } live } vm || ReferenceEquals(_watchedLive, live))
             return;
 
         _watchedLive = live;
+
+        vm.Setup.Confirm = (message, action, destructive) => ConfirmWindow.ShowAsync(this, message, action, destructive);
+
+        // Sources are saved as soon as they change, not only on close, so a crash doesn't lose them.
+        vm.Setup.SourcesChanged += (_, _) => SaveSettings();
         live.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is not nameof(LiveViewModel.Health))

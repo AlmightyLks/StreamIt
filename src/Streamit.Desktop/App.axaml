@@ -161,6 +161,90 @@
             <Setter Property="Foreground" Value="{StaticResource StrokeBrush}" />
         </Style>
 
+        <!-- A row of choices that sit side by side, like the destination picker. -->
+        <Style Selector="Border.segments">
+            <Setter Property="Background" Value="{StaticResource BackdropBrush}" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="3" />
+        </Style>
+        <Style Selector="RadioButton.segment">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="PART_Background" CornerRadius="8" Padding="0,8"
+                            Background="{TemplateBinding Background}">
+                        <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="RadioButton.segment:pointerover /template/ Border#PART_Background">
+            <Setter Property="Background" Value="{StaticResource CardHoverBrush}" />
+        </Style>
+        <Style Selector="RadioButton.segment:checked /template/ Border#PART_Background">
+            <Setter Property="Background" Value="{StaticResource AccentMutedBrush}" />
+        </Style>
+        <Style Selector="RadioButton.segment:checked">
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
+        <!-- Small labels over the settings, and the numbers on the live page. -->
+        <Style Selector="TextBlock.label">
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+        </Style>
+        <Style Selector="Border.tile">
+            <Setter Property="Background" Value="{StaticResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource StrokeBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="14,12" />
+        </Style>
+        <Style Selector="TextBlock.value">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
+        <!-- A quieter action beside the accent one, with an outline. -->
+        <Style Selector="Button.outline">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{StaticResource StrokeBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="16,8" />
+        </Style>
+        <Style Selector="Button.outline:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource CardHoverBrush}" />
+        </Style>
+        <Style Selector="Button.danger.compact">
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+
+        <!-- The grip a playlist row is dragged by. -->
+        <Style Selector="PathIcon.grip">
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            <Setter Property="Data" Value="M8,4 h3 v3 h-3 Z M13,4 h3 v3 h-3 Z M8,10.5 h3 v3 h-3 Z M13,10.5 h3 v3 h-3 Z M8,17 h3 v3 h-3 Z M13,17 h3 v3 h-3 Z" />
+        </Style>
+
+        <!-- The excluded videos' fold, in the cards' colours rather than the theme's black. -->
+        <Style Selector="Expander.excluded /template/ ToggleButton#ExpanderHeader">
+            <Setter Property="Background" Value="{StaticResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource StrokeBrush}" />
+        </Style>
+        <Style Selector="Expander.excluded /template/ ToggleButton#ExpanderHeader:pointerover /template/ Border#ToggleButtonBackground">
+            <Setter Property="Background" Value="{StaticResource CardHoverBrush}" />
+        </Style>
+        <Style Selector="Expander.excluded /template/ Border#ExpanderContent">
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource StrokeBrush}" />
+        </Style>
+
         <Style Selector="ListBox.playlist">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
