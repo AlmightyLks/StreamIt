@@ -60,8 +60,9 @@
                     </Grid>
                     <TextBlock Classes="secondary" Text="Or drag videos, a folder, or both onto the window." />
 
-                    <!-- Virtualized: only the rows on screen are built, so a huge folder scrolls. -->
-                    <ListBox Classes="playlist" ItemsSource="{Binding Videos}" MaxHeight="300"
+                    <!-- Virtualized: only the rows on screen are built, so a huge folder scrolls.
+                         Rows drag onto each other to reorder, as well as with the buttons. -->
+                    <ListBox x:Name="PlaylistList" Classes="playlist" ItemsSource="{Binding Videos}" MaxHeight="300"
                              IsVisible="{Binding HasVideos}">
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>

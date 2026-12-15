@@ -466,6 +466,26 @@ public partial class SetupViewModel : ViewModelBase
             Videos.Move(index, index + 1);
     }
 
+    /// <summary>
+    /// Moves one video to where another stands, for dropping a row onto another. Dropping on itself,
+    /// or one step down onto its own gap, changes nothing.
+    /// </summary>
+    public void MoveTo(string path, int index)
+    {
+        var current = -1;
+        for (var i = 0; i < Videos.Count; i++)
+            if (Videos[i].Path == path)
+            {
+                current = i;
+                break;
+            }
+
+        if (current < 0 || current == index || current + 1 == index)
+            return;
+
+        Videos.Move(current, current < index ? index - 1 : index);
+    }
+
     [RelayCommand(IncludeCancelCommand = true)]
     private async Task GoLiveAsync(CancellationToken cancellationToken)
     {
