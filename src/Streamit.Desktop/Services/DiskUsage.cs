@@ -16,16 +16,20 @@ public static class DiskUsage
 
     public static readonly string LogsFolder = Path.Combine(DataFolder, "logs");
 
+    /// <summary>Where YouTube sources that are downloaded keep their videos.</summary>
+    public static readonly string YouTubeFolder = Path.Combine(DataFolder, "youtube");
+
     /// <summary>
     /// Measures the folders on worker threads, so a big folder doesn't hold up the interface.
     /// Folders that are missing or can't be read count as empty.
     /// </summary>
-    public static async Task<(long Prepared, long Thumbnails, long Logs)> MeasureAsync()
+    public static async Task<(long Prepared, long YouTube, long Thumbnails, long Logs)> MeasureAsync()
     {
         var prepared = Task.Run(() => FolderSize(PreparedFolder));
+        var youTube = Task.Run(() => FolderSize(YouTubeFolder));
         var thumbnails = Task.Run(() => FolderSize(ThumbnailsFolder));
         var logs = Task.Run(() => FolderSize(LogsFolder));
-        return (await prepared, await thumbnails, await logs);
+        return (await prepared, await youTube, await thumbnails, await logs);
     }
 
     /// <summary>Deletes the converted-ahead videos; they are remade the next time they are needed.</summary>

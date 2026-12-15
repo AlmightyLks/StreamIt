@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Streamit.Engine.YouTube;
 
 namespace Streamit.Desktop.Services;
 
@@ -23,8 +24,13 @@ public sealed record AppSettings
     public string? CustomResolution { get; init; }
     public int? FrameRate { get; init; }
     public int? BitrateKbps { get; init; }
-    public bool? Shuffle { get; init; }
+    public int? Volume { get; init; }
+    /// <summary>Whether going live picks up where the last stream left off.</summary>
+    public bool? Resume { get; init; }
     public bool? ConvertAhead { get; init; }
+
+    /// <summary>The yt-dlp program YouTube sources are read with, when picked by hand rather than found on the PATH.</summary>
+    public string? YtDlp { get; init; }
 
     private static readonly string Path = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
@@ -59,9 +65,20 @@ public sealed record AppSettings
     }
 }
 
-/// <summary>One saved source: its folder, whether it is ticked, and the videos excluded from it.</summary>
-public sealed record SavedSource(string Folder, bool Enabled, string[] Excluded);
+/// <summary>
+/// One saved source: its folder, or its YouTube link with how it plays and its title; whether it is
+/// ticked; and the videos excluded from it.
+/// </summary>
+public sealed record SavedSource(
+    string? Folder,
+    bool Enabled,
+    string[] Excluded,
+    string? YouTube = null,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeMode>))] YouTubeMode? Mode = null,
+    string? Title = null,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeTabs>))] YouTubeTabs? Tabs = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(AppSettings))]
+[JsonSerializable(typeof(PlayedVideo[]))]
 internal sealed partial class AppSettingsJsonContext : JsonSerializerContext;

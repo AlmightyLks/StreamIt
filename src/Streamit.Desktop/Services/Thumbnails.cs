@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using CliWrap;
+using Streamit.Engine.YouTube;
 
 namespace Streamit.Desktop.Services;
 
@@ -26,6 +27,9 @@ public static class Thumbnails
     /// </summary>
     public static async Task<string?> GetFileAsync(string video, CancellationToken cancellationToken)
     {
+        if (VideoNames.YouTubeVideoOf(video) is { } streamed)
+            return await DownloadAsync(streamed, cancellationToken);
+
         try
         {
             var info = new FileInfo(video);
@@ -55,6 +59,38 @@ public static class Thumbnails
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
+        }
+    }
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    /// <summary>A streamed YouTube video's own small picture, downloaded once into the cache.</summary>
+    private static async Task<string?> DownloadAsync(YouTubeVideo video, CancellationToken cancellationToken)
+    {
+        var file = Path.Combine(CacheFolder, $"youtube-{video.Id}.jpg");
+        if (File.Exists(file))
+            return file;
+
+        await Gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (File.Exists(file))
+                return file;
+
+            Directory.CreateDirectory(CacheFolder);
+            var picture = await Http.GetByteArrayAsync(video.ThumbnailUrl, cancellationToken);
+            await File.WriteAllBytesAsync(file + ".part", picture, cancellationToken);
+            File.Move(file + ".part", file, overwrite: true);
+            CacheChanged?.Invoke();
+            return file;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or TaskCanceledException)
+        {
+            return null;
+        }
+        finally
+        {
+            Gate.Release();
         }
     }
 
