@@ -77,11 +77,12 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - CPU and RAM use of Streamit and its `ffmpeg` processes, and how much of the machine they take (current load)
   - Read from `ffmpeg`'s progress output and the system, so the numbers are what leaves the machine, not the settings
   - Shown in the CLI's `status` and the desktop app's live view; a basis for the watchdog to spot a struggling stream
-- [ ] Proper logging with Serilog
-  - Structured log events with levels, instead of plain console lines
-  - The engine keeps logging through one hook, so it doesn't depend on Serilog; the CLI and desktop app set Serilog up
-  - Console output for the CLI, plus rolling log files, so a 24/7 stream's history survives restarts
-  - Stream keys stay masked in every log event
+- [x] Proper logging with Serilog
+  - Log events with levels and named values (`Video`, `Offset`, `Delay` …), instead of plain console lines
+  - The engine reports them through one hook and doesn't depend on Serilog; the CLI sets Serilog up, and the desktop app will with Milestone 4
+  - Console output, plus log files in the user's data folder (`~/.local/share/streamit/logs` on Linux, `%LOCALAPPDATA%\streamit\logs` on Windows) or `--log-folder`
+  - A new file each day or at 10 MB, keeping the newest 14, so a 24/7 stream's history survives restarts without filling the disk
+  - Stream keys stay masked in every log event, including an unexpected crash
 
 **Done when:** the stream survives a dropped network connection.
 
@@ -97,7 +98,11 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [ ] Stream key from an owner-only file
 - [ ] `init`, `prepare`, `run`, `status`, `skip`, `stop`, `service install`
 - [ ] `status`, `skip` and `stop` talk to the running stream over a local Unix socket
-- [ ] One config file, watched video folder, logs to standard output
+- [ ] Read a JSON input file as an alternative to command-line arguments (`--config streamit.json`)
+  - Holds what the options hold today: folder, destination, bitrate, resolution, frame rate, log folder
+  - An option given on the command line wins over the file
+  - How to build it is still open
+- [ ] Watched video folder, logs to standard output
 - [ ] Planned restart before Twitch's 48-hour limit
 - [ ] Docker image
 
