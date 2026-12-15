@@ -20,7 +20,7 @@ public partial class VideoItemViewModel : ViewModelBase
     {
         Path = path;
         Source = source;
-        Name = System.IO.Path.GetFileName(path);
+        Name = VideoNames.Of(path);
     }
 
     public string Path { get; }
@@ -31,10 +31,11 @@ public partial class VideoItemViewModel : ViewModelBase
     /// <summary>The source's name, shown beside the video's.</summary>
     public string SourceName => Source?.Name ?? "Added by hand";
 
-    /// <summary>The file's name, without its folder.</summary>
+    /// <summary>The file's name without its folder, or a YouTube video's title.</summary>
     public string Name { get; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StateText))]
     private PlayState _state = PlayState.Queued;
 
     [ObservableProperty]
@@ -42,6 +43,11 @@ public partial class VideoItemViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isNext;
+
+    /// <summary>How far into it the next stream picks up, when it starts with this video.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StateText))]
+    private TimeSpan? _resumeAt;
 
     [ObservableProperty]
     private IImage? _thumbnail;
@@ -78,6 +84,7 @@ public partial class VideoItemViewModel : ViewModelBase
         PlayState.Converting => "Converting",
         PlayState.Ready => "Ready",
         PlayState.Failed => "Failed",
+        _ when ResumeAt is { } at => $"Resumes at {LiveViewModel.FormatTime(at)}",
         _ => "",
     };
 }

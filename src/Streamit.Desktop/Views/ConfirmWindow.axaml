@@ -11,8 +11,8 @@
     <StackPanel Margin="32" Spacing="20">
         <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="15" LineHeight="24" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
-            <Button Content="Back" Click="Cancel" MinWidth="110" MinHeight="40" />
-            <Button x:Name="OkButton" Click="Ok" MinWidth="110" MinHeight="40" HorizontalContentAlignment="Center" />
+            <Button Classes="outline" Content="Back" Click="Cancel" MinWidth="110" MinHeight="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+            <Button x:Name="OkButton" Click="Ok" MinWidth="110" MinHeight="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
         </StackPanel>
     </StackPanel>
 </Window>

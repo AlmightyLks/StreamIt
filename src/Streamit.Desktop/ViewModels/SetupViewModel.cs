@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia.Threading;
@@ -7,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using Streamit.Desktop.Services;
 using Streamit.Engine;
 using Streamit.Engine.Sources;
+using Streamit.Engine.YouTube;
 
 namespace Streamit.Desktop.ViewModels;
 
@@ -74,13 +76,24 @@ public partial class SetupViewModel : ViewModelBase
         _keychain = keychain;
         KeychainProblem = keychain.Problem;
         Apply(settings);
+        ShowHistory();
 
         // The empty-state hint, the count and the search results follow the list.
-        Videos.CollectionChanged += (_, _) =>
+        Videos.CollectionChanged += (_, args) =>
         {
             OnPropertyChanged(nameof(HasVideos));
+            OnPropertyChanged(nameof(ShowsEmptyHint));
+            OnPropertyChanged(nameof(ShowsLoading));
             OnPropertyChanged(nameof(PlaylistSummary));
-            ShowSearchResults();
+            OnPropertyChanged(nameof(HasStreamedVideos));
+            ShowResumePoint();
+
+            // A drag moves one row; moving just that one keeps the other rows, and the scroll, where they are.
+            if (args is { Action: NotifyCollectionChangedAction.Move, NewItems: [VideoItemViewModel moved] }
+                && VisibleVideos.IndexOf(moved) is >= 0 and var from)
+                VisibleVideos.Move(from, Videos.Take(args.NewStartingIndex).Count(VisibleVideos.Contains));
+            else
+                ShowSearchResults();
         };
 
         // A new frame in the cache changes what the folders take; follow it, a moment after the
@@ -124,8 +137,10 @@ public partial class SetupViewModel : ViewModelBase
                 BitrateText = bitrate.ToString();
         }
 
-        Shuffle = settings.Shuffle ?? Shuffle;
+        YtDlpPath = settings.YtDlp;
+        Volume = Math.Clamp(settings.Volume ?? Volume, 0, 100);
         ConvertAhead = settings.ConvertAhead ?? ConvertAhead;
+        Resume = settings.Resume ?? Resume;
         ShowQualityDetails = false; // Restoring the fields marks them custom; they stay folded until asked for
         _ = LoadSourcesAsync(settings);
     }
@@ -133,11 +148,48 @@ public partial class SetupViewModel : ViewModelBase
     /// <summary>The saved sources, in their order; an older version's single folder becomes one.</summary>
     private async Task LoadSourcesAsync(AppSettings settings)
     {
-        foreach (var saved in settings.Sources ?? [])
-            await AddSourceAsync(saved.Folder, saved.Enabled, saved.Excluded, save: false);
+        _loadingSaved = true;
+        LoadingChanged();
+        try
+        {
+            foreach (var saved in settings.Sources ?? [])
+            {
+                if (saved is { YouTube: { } url, Mode: { } mode })
+                    await AddYouTubeSourceAsync(url, mode, saved.Title ?? url, saved.Enabled, saved.Excluded, save: false,
+                        tabs: saved.Tabs ?? YouTubeTabs.Videos);
+                else if (saved.Folder is { } savedFolder)
+                    await AddSourceAsync(savedFolder, saved.Enabled, saved.Excluded, save: false);
+            }
 
-        if (settings.Sources is null && settings.Folder is { } folder && Directory.Exists(folder))
-            await AddSourceAsync(folder);
+            if (settings.Sources is null && settings.Folder is { } folder && Directory.Exists(folder))
+                await AddSourceAsync(folder);
+        }
+        finally
+        {
+            _loadingSaved = false;
+            LoadingChanged();
+        }
+    }
+
+    private bool _loadingSaved;
+
+    /// <summary>
+    /// Whether videos are still on their way: the saved sources are being added, or a ticked one is
+    /// being listed for the first time. The empty queue shows this rather than asking for videos.
+    /// </summary>
+    public bool IsLoading => _loadingSaved || Sources.Any(source => source is { IsLoading: true, IsEnabled: true });
+
+    /// <summary>Whether the queue is empty with nothing on its way, so it asks for videos.</summary>
+    public bool ShowsEmptyHint => !HasVideos && !IsLoading;
+
+    /// <summary>Whether the queue is empty while videos are on their way.</summary>
+    public bool ShowsLoading => !HasVideos && IsLoading;
+
+    private void LoadingChanged()
+    {
+        OnPropertyChanged(nameof(IsLoading));
+        OnPropertyChanged(nameof(ShowsEmptyHint));
+        OnPropertyChanged(nameof(ShowsLoading));
     }
 
     /// <summary>What to save so the next run starts from this setup.</summary>
@@ -161,16 +213,27 @@ public partial class SetupViewModel : ViewModelBase
         return new AppSettings
         {
             Destination = Destination.ToString(),
-            Sources = [.. Sources.Select(source => new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded]))],
+            Sources = [.. Sources.Select(source => source.IsYouTube
+                ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs)
+                : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded]))],
             SendUnchanged = unchanged,
             Resolution = resolution,
             CustomResolution = customResolution,
             FrameRate = frameRate,
             BitrateKbps = bitrateKbps,
-            Shuffle = Shuffle,
+            Volume = Volume,
+            Resume = Resume,
             ConvertAhead = ConvertAhead,
+            YtDlp = YtDlpPath,
         };
     }
+
+    /// <summary>The yt-dlp program picked by hand; null to use one on the PATH.</summary>
+    [ObservableProperty]
+    private string? _ytDlpPath;
+
+    /// <summary>The yt-dlp YouTube sources are read with: the one picked, else one on the PATH; null when there is none.</summary>
+    public YtDlp? FindYtDlp() => YtDlp.Find(YtDlpPath) ?? (YtDlpPath is null ? null : YtDlp.Find());
 
     /// <summary>
     /// The chosen size, frame rate and bitrate every video is converted to, or null when the videos
@@ -209,6 +272,90 @@ public partial class SetupViewModel : ViewModelBase
 
     /// <summary>Whether any videos are queued, which the empty-state hint follows.</summary>
     public bool HasVideos => Videos.Count > 0;
+
+    /// <summary>Whether any queued video plays straight from YouTube, which the speed test is for.</summary>
+    public bool HasStreamedVideos => Videos.Any(video => YtDlp.IsWebAddress(video.Path));
+
+    /// <summary>Whether the speed test is running.</summary>
+    [ObservableProperty]
+    private bool _isTesting;
+
+    /// <summary>What the speed test is doing or found; null before it has run.</summary>
+    [ObservableProperty]
+    private string? _testResult;
+
+    /// <summary>Whether the speed test found streaming keeps up easily, shown in green.</summary>
+    [ObservableProperty]
+    private bool _testPassed;
+
+    /// <summary>Whether the speed test found streaming too slow or couldn't read the videos, shown in red.</summary>
+    [ObservableProperty]
+    private bool _testFailed;
+
+    /// <summary>How much of each video the speed test reads.</summary>
+    private static readonly TimeSpan TestSample = TimeSpan.FromSeconds(60);
+
+    /// <summary>How many of the streamed videos the speed test tries.</summary>
+    private const int TestedVideos = 3;
+
+    /// <summary>
+    /// Reads the first minute of the first few videos streamed from YouTube, the way the stream will,
+    /// and says whether YouTube sends them fast enough to keep the stream fed.
+    /// </summary>
+    [RelayCommand(IncludeCancelCommand = true)]
+    private async Task TestStreamingAsync(CancellationToken cancellationToken)
+    {
+        var streamed = Videos.Where(video => YtDlp.IsWebAddress(video.Path)).Take(TestedVideos).ToList();
+        if (streamed.Count is 0)
+            return;
+
+        TestPassed = TestFailed = false;
+        if (FindYtDlp() is not { } ytDlp)
+        {
+            TestFailed = true;
+            TestResult = "Videos streamed from YouTube need yt-dlp. Add the YouTube source again to locate it.";
+            return;
+        }
+
+        IsTesting = true;
+        var speeds = new List<double>();
+        try
+        {
+            for (var i = 0; i < streamed.Count; i++)
+            {
+                TestResult = $"Testing {i + 1} of {streamed.Count}: reading the first minute of {streamed[i].Name}…";
+                try
+                {
+                    if (await Livestream.MeasureReadSpeedAsync(streamed[i].Path, ytDlp, TestSample, cancellationToken) is { } speed)
+                        speeds.Add(speed);
+                }
+                catch (InvalidOperationException)
+                {
+                    // A video YouTube won't give is skipped while live too; the others still tell.
+                }
+            }
+
+            var slowest = speeds.Count is 0 ? 0 : speeds.Min();
+            TestFailed = slowest < 1.2;
+            TestPassed = slowest >= 3;
+            TestResult = speeds.Count is 0
+                ? "YouTube didn't send any of the videos tried. Check the connection, or that the videos are public."
+                : slowest switch
+                {
+                    < 1.2 => $"YouTube sends only {slowest:0.#}× as fast as the videos play, so the stream would stutter. Download this source instead.",
+                    < 3 => $"YouTube sends {slowest:0.#}× as fast as the videos play: enough, with little to spare. Downloading is safer on a busy connection.",
+                    _ => $"YouTube sends {slowest:0}× as fast as the videos play, or faster: streaming keeps up easily.",
+                };
+        }
+        catch (OperationCanceledException)
+        {
+            TestResult = null;
+        }
+        finally
+        {
+            IsTesting = false;
+        }
+    }
 
     /// <summary>Everything needed to start the stream, raised once the setup is ready.</summary>
     public event EventHandler<GoLiveRequest>? GoLiveRequested;
@@ -283,7 +430,14 @@ public partial class SetupViewModel : ViewModelBase
     /// <summary>Whether the resolution, frame rate and bitrate fields are shown under the preset.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(QualityDetailsText))]
+    [NotifyPropertyChangedFor(nameof(QualityFieldsShown))]
     private bool _showQualityDetails;
+
+    /// <summary>Whether the quality fields show: always for Custom, which is nothing without them; on request for the others.</summary>
+    public bool QualityFieldsShown => Preset == QualityPreset.CustomPreset || (ShowQualityDetails && !Unchanged);
+
+    /// <summary>Whether the fields can be shown and hidden: not for Custom, which always shows them, nor for unchanged.</summary>
+    public bool CanToggleQualityDetails => Preset != QualityPreset.CustomPreset && !Unchanged;
 
     public string QualityDetailsText => ShowQualityDetails ? "Hide details" : "Customize";
 
@@ -293,10 +447,8 @@ public partial class SetupViewModel : ViewModelBase
     partial void OnPresetChanged(QualityPreset value)
     {
         OnPropertyChanged(nameof(Unchanged));
-
-        // Picking Custom asks for the fields.
-        if (value == QualityPreset.CustomPreset && !_applying)
-            ShowQualityDetails = true;
+        OnPropertyChanged(nameof(QualityFieldsShown));
+        OnPropertyChanged(nameof(CanToggleQualityDetails));
 
         // A preset fills the fields in; the fields' own changes must not mark it custom again.
         _applying = true;
@@ -335,8 +487,9 @@ public partial class SetupViewModel : ViewModelBase
 
     partial void OnBitrateTextChanged(string value) => MarkCustom();
 
+    /// <summary>How loud the stream is, from 0 to 100 %.</summary>
     [ObservableProperty]
-    private bool _shuffle;
+    private int _volume = 100;
 
     [ObservableProperty]
     private bool _convertAhead;
@@ -399,9 +552,11 @@ public partial class SetupViewModel : ViewModelBase
     {
         try
         {
-            var (prepared, thumbnails, logs) = await DiskUsage.MeasureAsync();
+            var (prepared, youTube, thumbnails, logs) = await DiskUsage.MeasureAsync();
             HasPreparedVideos = prepared > 0;
-            StorageText = $"Prepared videos: {DiskUsage.Format(prepared)} · Thumbnails: {DiskUsage.Format(thumbnails)} · Logs: {DiskUsage.Format(logs)}";
+            StorageText = $"Prepared videos: {DiskUsage.Format(prepared)}"
+                + (youTube > 0 ? $" · YouTube downloads: {DiskUsage.Format(youTube)}" : "")
+                + $" · Thumbnails: {DiskUsage.Format(thumbnails)} · Logs: {DiskUsage.Format(logs)}";
         }
         catch (Exception)
         {
@@ -446,6 +601,59 @@ public partial class SetupViewModel : ViewModelBase
     public bool HasSources => Sources.Count > 0;
 
     public bool HasExcluded => ExcludedVideos.Count > 0;
+
+    /// <summary>Whether going live picks up where the last stream left off, rather than at the top.</summary>
+    [ObservableProperty]
+    private bool _resume = true;
+
+    partial void OnResumeChanged(bool value) => ShowResumePoint();
+
+    /// <summary>The video the last stream left off at, when it is still in the queue.</summary>
+    private PlayedVideo? ResumePoint => PlayHistory.Last is { } last && Videos.Any(video => video.Path == last.Video) ? last : null;
+
+    /// <summary>Whether there is somewhere to pick up from.</summary>
+    public bool CanResume => ResumePoint is not null;
+
+    /// <summary>Where the next stream starts, like "Picks up with Intro at 12:34".</summary>
+    public string ResumeText => ResumePoint is { } last
+        ? Resume
+            ? $"Picks up with {VideoNames.Of(last.Video)} at {LiveViewModel.FormatTime(last.Position)}"
+            : $"Starts from the top; the last stream left off in {VideoNames.Of(last.Video)}"
+        : "";
+
+    /// <summary>The videos played most recently, newest first.</summary>
+    public ObservableCollection<PlayedItemViewModel> RecentlyPlayed { get; } = [];
+
+    public bool HasRecentlyPlayed => RecentlyPlayed.Count > 0;
+
+    public string RecentlyPlayedSummary => $"Recently played ({RecentlyPlayed.Count})";
+
+    /// <summary>Reads the play history again: after a stream, or when a new video went on air.</summary>
+    public void ShowHistory()
+    {
+        RecentlyPlayed.Clear();
+        foreach (var played in PlayHistory.Recent)
+        {
+            var item = new PlayedItemViewModel(played);
+            RecentlyPlayed.Add(item);
+            _ = item.LoadThumbnailAsync();
+        }
+
+        OnPropertyChanged(nameof(HasRecentlyPlayed));
+        OnPropertyChanged(nameof(RecentlyPlayedSummary));
+        ShowResumePoint();
+    }
+
+    /// <summary>Marks the row the next stream picks up at, and says so above the queue.</summary>
+    private void ShowResumePoint()
+    {
+        var resume = Resume ? ResumePoint : null;
+        foreach (var video in Videos)
+            video.ResumeAt = video.Path == resume?.Video ? resume.Position : null;
+
+        OnPropertyChanged(nameof(CanResume));
+        OnPropertyChanged(nameof(ResumeText));
+    }
 
     /// <summary>The playlist's size, like "24 videos", and how many match the search.</summary>
     public string PlaylistSummary => Search.Trim().Length is 0
@@ -496,10 +704,21 @@ public partial class SetupViewModel : ViewModelBase
     /// Adds a folder as a source, ticked unless saved otherwise, and watches it for new videos.
     /// A folder already among the sources is left as it is.
     /// </summary>
-    public async Task AddSourceAsync(string folder, bool isEnabled = true, IEnumerable<string>? excluded = null, bool save = true)
+    public Task AddSourceAsync(string folder, bool isEnabled = true, IEnumerable<string>? excluded = null, bool save = true) =>
+        AddAsync(new SourceViewModel(folder, isEnabled, excluded), save);
+
+    /// <summary>
+    /// Adds a YouTube channel or playlist as a source, ticked unless saved otherwise. A downloaded one
+    /// starts downloading what it doesn't have yet; a streamed one is read now and again later.
+    /// </summary>
+    public Task AddYouTubeSourceAsync(string url, YouTubeMode mode, string title, bool isEnabled = true, IEnumerable<string>? excluded = null,
+        bool save = true, YouTubeTabs tabs = YouTubeTabs.Videos) =>
+        AddAsync(new SourceViewModel(url, mode, title, FindYtDlp() ?? new YtDlp(), DiskUsage.YouTubeFolder, isEnabled, excluded, tabs), save);
+
+    /// <summary>Adds a source and watches it for new videos; one already among the sources is left as it is.</summary>
+    private async Task AddAsync(SourceViewModel source, bool save)
     {
-        var source = new SourceViewModel(folder, isEnabled, excluded);
-        if (Sources.Any(other => other.Folder == source.Folder))
+        if (Sources.Any(other => other.Key == source.Key))
         {
             source.Dispose();
             return;
@@ -512,7 +731,10 @@ public partial class SetupViewModel : ViewModelBase
         {
             if (args.PropertyName is nameof(SourceViewModel.IsEnabled))
                 _ = ToggleSourceAsync(source);
+            if (args.PropertyName is nameof(SourceViewModel.IsEnabled) or nameof(SourceViewModel.IsLoading))
+                LoadingChanged();
         };
+        LoadingChanged();
         source.StartWatching(() => Dispatcher.UIThread.Post(() => _ = ScanAsync(source)));
 
         await ScanAsync(source);
@@ -549,15 +771,62 @@ public partial class SetupViewModel : ViewModelBase
         ShowExcluded();
     }
 
+    /// <summary>
+    /// The videos of each unticked source, with the video each one followed, so ticking the source
+    /// again puts them back where they were in the playlist rather than at its end.
+    /// </summary>
+    private readonly Dictionary<SourceViewModel, List<(VideoItemViewModel Video, VideoItemViewModel? After)>> _untickedVideos = [];
+
     private async Task ToggleSourceAsync(SourceViewModel source)
     {
         if (source.IsEnabled)
+        {
+            RestoreUnticked(source);
             await ScanAsync(source);
+        }
         else
-            foreach (var video in Videos.Where(video => video.Source == source).ToList())
+        {
+            // Each video remembers the nearest video before it from another source.
+            var hidden = new List<(VideoItemViewModel, VideoItemViewModel?)>();
+            VideoItemViewModel? after = null;
+            foreach (var video in Videos)
+                if (video.Source == source)
+                    hidden.Add((video, after));
+                else
+                    after = video;
+
+            _untickedVideos[source] = hidden;
+            foreach (var (video, _) in hidden)
                 Videos.Remove(video);
+        }
 
         SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Puts an unticked source's videos back after the videos they followed, in their order. One whose
+    /// neighbour has left the playlist goes to the end; one gone from the source or excluded meanwhile stays out.
+    /// </summary>
+    private void RestoreUnticked(SourceViewModel source)
+    {
+        if (!_untickedVideos.Remove(source, out var hidden))
+            return;
+
+        var listed = source.Videos.ToHashSet(StringComparer.Ordinal);
+        VideoItemViewModel? previous = null;
+        VideoItemViewModel? previousAnchor = null;
+        foreach (var (video, after) in hidden)
+        {
+            if (!listed.Contains(video.Path) || source.Source.Excluded.Contains(video.Path))
+                continue;
+
+            // A run of videos after the same neighbour stays together, each after the one before it.
+            var anchor = previous is not null && previousAnchor == after ? previous : after;
+            var index = anchor is null ? 0 : Videos.IndexOf(anchor) is >= 0 and var at ? at + 1 : Videos.Count;
+            Videos.Insert(index, video);
+            previous = video;
+            previousAnchor = after;
+        }
     }
 
     /// <summary>Forgets a source: its videos leave the playlist and it is no longer watched.</summary>
@@ -565,9 +834,14 @@ public partial class SetupViewModel : ViewModelBase
     private async Task RemoveSourceAsync(SourceViewModel source)
     {
         var excluded = source.Source.Excluded.Count;
-        var question = $"Remove {source.Name} from the sources? Its videos leave the playlist"
+        var question = $"Remove {source.Name} from the sources? Its videos leave the queue"
             + (excluded > 0 ? $", and the {excluded} videos excluded from it are forgotten." : ".")
-            + " The folder and its videos stay on disk.";
+            + source.Mode switch
+            {
+                YouTubeMode.Stream => "",
+                YouTubeMode.Download => $" The videos downloaded so far stay in {source.Folder}.",
+                _ => " The folder and its videos stay on disk.",
+            };
         if (Confirm is { } confirm && !await confirm(question, "Remove", true))
             return;
 
@@ -575,10 +849,12 @@ public partial class SetupViewModel : ViewModelBase
             return;
 
         source.Dispose();
+        _untickedVideos.Remove(source);
         foreach (var video in Videos.Where(video => video.Source == source).ToList())
             Videos.Remove(video);
 
         OnPropertyChanged(nameof(HasSources));
+        LoadingChanged();
         ShowExcluded();
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -614,11 +890,13 @@ public partial class SetupViewModel : ViewModelBase
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>The queue's own video for a path the live queue plays, which may be a converted copy.</summary>
+    public string OriginalOf(string path) => _copies.FirstOrDefault(copy => copy.Value == path).Key ?? path;
+
     /// <summary>Excludes the video the live queue plays from this path, which may be a converted copy.</summary>
     public void ExcludeVideo(string path)
     {
-        var original = _copies.FirstOrDefault(copy => copy.Value == path).Key ?? path;
-        if (Videos.FirstOrDefault(video => video.Path == original) is { } video)
+        if (Videos.FirstOrDefault(video => video.Path == OriginalOf(path)) is { } video)
             ExcludeVideo(video);
     }
 
@@ -704,7 +982,15 @@ public partial class SetupViewModel : ViewModelBase
         Status = null;
         if (Videos.Count is 0)
         {
-            Status = Sources.Count is 0 ? "Add a folder of videos, or drag some in." : "Tick a source with videos in it, or drag some in.";
+            Status = Sources.Count is 0 ? "Add a folder of videos or a YouTube channel, or drag videos in." : "Tick a source with videos in it, or drag some in.";
+            return;
+        }
+
+        // Videos streamed from YouTube play through yt-dlp.
+        YtDlp? ytDlp = null;
+        if (HasStreamedVideos && (ytDlp = FindYtDlp()) is null)
+        {
+            Status = "Videos streamed from YouTube need yt-dlp. Add the YouTube source again to locate it.";
             return;
         }
 
@@ -732,7 +1018,7 @@ public partial class SetupViewModel : ViewModelBase
                 return;
             }
 
-            var settings = new LivestreamSettings { Encoder = Encoder };
+            var settings = new LivestreamSettings { Encoder = Encoder, VolumePercent = Volume };
             if (choice is { } quality)
             {
                 settings.VideoBitrateKbps = quality.BitrateKbps;
@@ -759,10 +1045,13 @@ public partial class SetupViewModel : ViewModelBase
             var playlist = new Playlist();
             foreach (var video in videos)
                 playlist.Add(video);
-            if (Shuffle)
-                playlist.Shuffle();
 
-            GoLiveRequested?.Invoke(this, new GoLiveRequest(playlist, settings, Destination, StreamKey.Trim(), Converted: ConvertAhead));
+            // Converted ahead, the queue plays the copy of the video it left off in.
+            var resume = Resume && ResumePoint is { } last
+                ? new ResumePoint(_copies.GetValueOrDefault(last.Video, last.Video), last.Position)
+                : null;
+
+            GoLiveRequested?.Invoke(this, new GoLiveRequest(playlist, settings, Destination, StreamKey.Trim(), Converted: ConvertAhead, ytDlp, resume));
         }
         catch (OperationCanceledException)
         {
@@ -786,6 +1075,12 @@ public partial class SetupViewModel : ViewModelBase
     private async Task<IReadOnlyList<string>> ConvertAheadAsync(int bitrateKbps, VideoSize size, int frameRate, CancellationToken cancellationToken)
     {
         IsBusy = true;
+        if (HasStreamedVideos)
+        {
+            Status = "Videos streamed straight from YouTube can't be converted ahead. Turn converting ahead off, or add the source as downloaded instead.";
+            return [];
+        }
+
         var prepareFolder = PrepareFolder();
         if (Sources.Where(source => source.IsEnabled).Select(source => StreamConfig.GetPrepareFolderProblem(source.Folder, prepareFolder))
                 .OfType<string>().FirstOrDefault() is { } problem)
@@ -839,11 +1134,13 @@ public partial class SetupViewModel : ViewModelBase
     /// </summary>
     private static string PreparedPath(string prepareFolder, VideoItemViewModel video)
     {
-        if (video.Source is not { } source)
+        if (video.Source is not { Folder: { } folder } source)
             return Path.ChangeExtension(Path.Combine(prepareFolder, Path.GetFileName(video.Path)), ".mp4");
 
-        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.Folder)))[..8].ToLowerInvariant();
-        return VideoConvert.GetPreparedPath(source.Folder, Path.Combine(prepareFolder, $"{source.Name}-{id}"), video.Path);
+        // A YouTube title can hold characters a folder name can't.
+        var name = string.Concat(source.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder)))[..8].ToLowerInvariant();
+        return VideoConvert.GetPreparedPath(folder, Path.Combine(prepareFolder, $"{name}-{id}"), video.Path);
     }
 
     private async Task LoadKeyAsync()

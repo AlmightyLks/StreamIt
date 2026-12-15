@@ -61,6 +61,48 @@
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
 
+        <!-- The credit at the foot of the rail: there, but quiet until pointed at. -->
+        <Style Selector=":is(Control).credit">
+            <Setter Property="Opacity" Value="0.45" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector=":is(Control).credit:pointerover">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Button.credit /template/ ContentPresenter">
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+
+        <!-- A check's outcome: green when it went well, red when it found a problem. -->
+        <!-- A turning arc, for something still loading. -->
+        <Style Selector="Arc.spinner">
+            <Setter Property="Stroke" Value="{StaticResource AccentBrush}" />
+            <Setter Property="StrokeLineCap" Value="Round" />
+            <Setter Property="StartAngle" Value="0" />
+            <Setter Property="SweepAngle" Value="270" />
+            <Style.Animations>
+                <Animation Duration="0:0:0.9" IterationCount="Infinite">
+                    <KeyFrame Cue="0%">
+                        <Setter Property="RotateTransform.Angle" Value="0.0" />
+                    </KeyFrame>
+                    <KeyFrame Cue="100%">
+                        <Setter Property="RotateTransform.Angle" Value="360.0" />
+                    </KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+
+        <Style Selector="TextBlock.good">
+            <Setter Property="Foreground" Value="{StaticResource GoodBrush}" />
+        </Style>
+        <Style Selector="TextBlock.bad">
+            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+        </Style>
+
         <Style Selector="TextBlock.status">
             <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
             <Setter Property="TextWrapping" Value="Wrap" />
@@ -128,8 +170,8 @@
         <!-- The left rail's page buttons. -->
         <Style Selector="RadioButton.rail">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Width" Value="40" />
-            <Setter Property="Height" Value="40" />
+            <Setter Property="Width" Value="50" />
+            <Setter Property="Height" Value="50" />
             <!-- The theme leaves radio buttons at the left; the rail holds them in the middle. -->
             <Setter Property="HorizontalAlignment" Value="Center" />
             <Setter Property="Template">
@@ -147,6 +189,18 @@
             <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             <Setter Property="Width" Value="20" />
             <Setter Property="Height" Value="20" />
+        </Style>
+        <!-- The page's name under its icon, in the icon's colour. -->
+        <Style Selector="RadioButton.rail TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="RadioButton.rail:checked TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+        </Style>
+        <Style Selector="RadioButton.rail:disabled TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource StrokeBrush}" />
         </Style>
         <Style Selector="RadioButton.rail:pointerover /template/ Border#PART_Background">
             <Setter Property="Background" Value="{StaticResource CardHoverBrush}" />
@@ -226,10 +280,11 @@
 
         <!-- The grip a playlist row is dragged by. -->
         <Style Selector="PathIcon.grip">
-            <Setter Property="Width" Value="14" />
-            <Setter Property="Height" Value="14" />
+            <!-- Two columns of three round dots, drawn at their real size so they stay crisp. -->
+            <Setter Property="Width" Value="10" />
+            <Setter Property="Height" Value="16" />
             <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
-            <Setter Property="Data" Value="M8,4 h3 v3 h-3 Z M13,4 h3 v3 h-3 Z M8,10.5 h3 v3 h-3 Z M13,10.5 h3 v3 h-3 Z M8,17 h3 v3 h-3 Z M13,17 h3 v3 h-3 Z" />
+            <Setter Property="Data" Value="M0.5,2 a1.5,1.5 0 1 0 3,0 a1.5,1.5 0 1 0 -3,0 Z M6.5,2 a1.5,1.5 0 1 0 3,0 a1.5,1.5 0 1 0 -3,0 Z M0.5,8 a1.5,1.5 0 1 0 3,0 a1.5,1.5 0 1 0 -3,0 Z M6.5,8 a1.5,1.5 0 1 0 3,0 a1.5,1.5 0 1 0 -3,0 Z M0.5,14 a1.5,1.5 0 1 0 3,0 a1.5,1.5 0 1 0 -3,0 Z M6.5,14 a1.5,1.5 0 1 0 3,0 a1.5,1.5 0 1 0 -3,0 Z" />
         </Style>
 
         <!-- The excluded videos' fold, in the cards' colours rather than the theme's black. -->

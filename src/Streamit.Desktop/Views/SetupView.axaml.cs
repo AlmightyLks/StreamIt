@@ -46,6 +46,12 @@ public partial class SetupView : UserControl
             await Model.AddSourceAsync(folder.Path.LocalPath);
     }
 
+    private async void AddYouTube(object? sender, RoutedEventArgs args)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+            await AddYouTubeWindow.ShowAsync(owner, Model);
+    }
+
     private void DragOver(object? sender, DragEventArgs args) =>
         args.DragEffects = args.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
 
