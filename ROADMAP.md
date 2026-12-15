@@ -117,7 +117,6 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - A JSON Schema for editor suggestions is possible later
 - [ ] Watched video folder, logs to standard output
 - [ ] Planned restart before Twitch's 48-hour limit
-- [ ] Docker image
 
 **Done when:** it runs for more than 48 hours on a VPS.
 
@@ -140,7 +139,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [ ] CI on macOS runners too, for a tested macOS build
   - Left out of CI for now: GitHub's Apple Silicon runners are short on capacity, and jobs often never got a machine
   - Intel Macs aren't a way around it: they have even fewer machines, and GitHub retires them in 2027
-- [ ] Desktop installers (Windows tested first), server binary, Docker image
+- [ ] Desktop installers (Windows tested first), server binary
 - [ ] Short guide for each version, covering:
   - Upload use (about 2 TB a month at 6 Mbps, whatever is on screen, because of constant bitrate) and disk use (about 2.7 GB per hour of video)
   - Running `prepare` on a stronger PC for a small VPS
