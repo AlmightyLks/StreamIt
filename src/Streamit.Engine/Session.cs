@@ -83,6 +83,25 @@ internal sealed class Session(ResumePoint? start)
     }
 
     /// <summary>
+    /// The video on air right now and how far into it; null before the first video goes out.
+    /// </summary>
+    public (string Video, TimeSpan Position)? OnAir
+    {
+        get
+        {
+            var microseconds = Volatile.Read(ref _streamTimeMicroseconds);
+            if (microseconds < 0)
+                return null;
+
+            var streamTime = TimeSpan.FromMicroseconds(microseconds);
+            lock (_lock)
+                return _played.FindLast(played => played.Offset <= streamTime) is { } onAir
+                    ? (onAir.Video, streamTime - onAir.Offset + onAir.Seek)
+                    : null;
+        }
+    }
+
+    /// <summary>
     /// The video on air when the stream stopped, and how far into it; where this session started
     /// when nothing went out.
     /// </summary>

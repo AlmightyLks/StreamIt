@@ -24,6 +24,9 @@ public class Livestream
     /// <summary>The session on air, whose progress the statistics read; null while none is running.</summary>
     private volatile Session? currentSession;
 
+    /// <summary>The video being fed, which a skip ends early; null between videos.</summary>
+    private volatile CancellationTokenSource? skipping;
+
     /// <summary>
     /// How fast to send, as a multiple of real time. Only tests change it, to run quicker.
     /// </summary>
@@ -414,6 +417,18 @@ public class Livestream
             SystemLoad.Read());
     }
 
+    /// <summary>
+    /// The video on air right now and how far into it; null before the first video goes out or
+    /// while the stream isn't running.
+    /// </summary>
+    public (string Video, TimeSpan Position)? NowPlaying => currentSession?.OnAir;
+
+    /// <summary>
+    /// Ends the video on air early and goes on with the next one; the stream stays connected and
+    /// keeps running. Nothing to skip happens between videos, so calling it then does nothing.
+    /// </summary>
+    public void Skip() => Interlocked.Exchange(ref skipping, null)?.Cancel();
+
     /// <summary>Streamit's own process and every ffmpeg process on the machine, which are its own.</summary>
     private static IEnumerable<int> OwnAndFfmpegProcessIds()
     {
@@ -518,7 +533,22 @@ public class Livestream
                 var offset = timeline.Streams.Max(stream =>
                     ends.GetValueOrDefault(stream.Key) - (seek > TimeSpan.Zero ? TimeSpan.Zero : stream.Value.Start));
                 session.Played(video, offset, seek);
-                await PlayAsync(video, offset, seek, sender, ct);
+
+                // A skip ends this video's feeder early; the sender and the loop carry on with the next.
+                using var cut = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                skipping = cut;
+                try
+                {
+                    await PlayAsync(video, offset, seek, sender, cut.Token);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    Info("Skipped {Video}.", video);
+                }
+                finally
+                {
+                    skipping = null;
+                }
 
                 // ffmpeg moves a cut so its earliest timestamp is zero. Where decoding starts before zero (B-frames),
                 // that makes the cut end this much later; the 10 ms covers what the cut itself rounds up.

@@ -92,10 +92,18 @@ public sealed record StreamConfig
         { Bitrate: <= 0 } => "The bitrate must be greater than 0.",
         { Fps: < 1 or > 240 } => "The frame rate must be from 1 to 240.",
         { Bitrate: null } when Resolution is not null || Fps is not null => "Resolution and frame rate need a bitrate, because they re-encode the video.",
-        { Folder: { } folder, PrepareFolder: { } prepare } when prepare.Length > 0 && (Holds(folder, prepare) || Holds(prepare, folder)) =>
-            "The prepare folder must not hold the video folder or be inside it, or converted videos would be converted again.",
+        { Folder: { } folder, PrepareFolder: { } prepare } when GetPrepareFolderProblem(folder, prepare) is { } problem => problem,
         _ => null,
     };
+
+    /// <summary>
+    /// Why videos can't be converted into <paramref name="prepareFolder"/> ahead of a stream from
+    /// <paramref name="folder"/>, or null when the folder is fine.
+    /// </summary>
+    public static string? GetPrepareFolderProblem(string? folder, string? prepareFolder) =>
+        folder is { } f && prepareFolder is { } p && p.Length > 0 && (Holds(f, p) || Holds(p, f))
+            ? "The prepare folder must not hold the video folder or be inside it, or converted videos would be converted again."
+            : null;
 
     /// <summary>Whether <paramref name="outer"/> is <paramref name="inner"/> or holds it.</summary>
     private static bool Holds(string outer, string inner)

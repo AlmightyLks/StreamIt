@@ -1,9 +1,18 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        xmlns:vm="using:Streamit.Desktop.ViewModels"
+        xmlns:views="using:Streamit.Desktop.Views"
         x:Class="Streamit.Desktop.MainWindow"
-        Title="Streamit.Desktop">
-    Welcome to Avalonia!
+        x:DataType="vm:MainViewModel"
+        Title="Streamit"
+        Width="980" Height="700"
+        MinWidth="880" MinHeight="640"
+        Background="{StaticResource BackdropBrush}">
+
+    <Grid>
+        <views:SetupView DataContext="{Binding Setup}"
+                         IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsSetup}" />
+        <views:LiveView DataContext="{Binding Live}"
+                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsLive}" />
+    </Grid>
 </Window>

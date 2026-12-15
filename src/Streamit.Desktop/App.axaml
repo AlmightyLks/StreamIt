@@ -1,10 +1,149 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Streamit.Desktop.App"
-             RequestedThemeVariant="Default">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
+             RequestedThemeVariant="Dark">
+
+    <Application.Resources>
+        <!-- Dark grey surfaces with a purple accent. -->
+        <SolidColorBrush x:Key="BackdropBrush">#151519</SolidColorBrush>
+        <SolidColorBrush x:Key="SurfaceBrush">#1C1C22</SolidColorBrush>
+        <SolidColorBrush x:Key="CardBrush">#222229</SolidColorBrush>
+        <SolidColorBrush x:Key="CardHoverBrush">#282831</SolidColorBrush>
+        <SolidColorBrush x:Key="StrokeBrush">#32323D</SolidColorBrush>
+        <SolidColorBrush x:Key="TextPrimaryBrush">#ECEAF4</SolidColorBrush>
+        <SolidColorBrush x:Key="TextSecondaryBrush">#9D9AB0</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentBrush">#9D6BFF</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentHoverBrush">#B18CFF</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentPressedBrush">#7C50E0</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentMutedBrush">#3A2E55</SolidColorBrush>
+        <SolidColorBrush x:Key="DangerBrush">#FF6B6B</SolidColorBrush>
+        <SolidColorBrush x:Key="DangerMutedBrush">#4A2A2E</SolidColorBrush>
+        <SolidColorBrush x:Key="GoodBrush">#5BD6A9</SolidColorBrush>
+
+        <Color x:Key="SystemAccentColor">#9D6BFF</Color>
+        <Color x:Key="SystemAccentColorDark1">#7C50E0</Color>
+        <Color x:Key="SystemAccentColorDark2">#6638C9</Color>
+        <Color x:Key="SystemAccentColorDark3">#4F24A8</Color>
+        <Color x:Key="SystemAccentColorLight1">#B18CFF</Color>
+        <Color x:Key="SystemAccentColorLight2">#C7ADFF</Color>
+        <Color x:Key="SystemAccentColorLight3">#DDCEFF</Color>
+    </Application.Resources>
 
     <Application.Styles>
         <FluentTheme />
+
+        <!-- Rounded dark cards, the app's building block. -->
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="{StaticResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource StrokeBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="28" />
+        </Style>
+
+        <Style Selector="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+        </Style>
+
+        <Style Selector="TextBlock.h1">
+            <Setter Property="FontSize" Value="28" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
+        <Style Selector="TextBlock.h2">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
+        <Style Selector="TextBlock.secondary">
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style Selector="TextBlock.status">
+            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <!-- The purple primary action. -->
+        <Style Selector="Button.accent">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="24,12" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="MinHeight" Value="44" />
+        </Style>
+        <Style Selector="Button.accent:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource AccentHoverBrush}" />
+        </Style>
+        <Style Selector="Button.accent:pressed /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource AccentPressedBrush}" />
+        </Style>
+        <Style Selector="Button.accent:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource AccentMutedBrush}" />
+        </Style>
+
+        <Style Selector="Button.go-live">
+            <Setter Property="MinHeight" Value="52" />
+            <Setter Property="FontSize" Value="17" />
+        </Style>
+
+        <!-- Quiet buttons in lists. -->
+        <Style Selector="Button.quiet">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style Selector="Button.quiet:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource CardHoverBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+        </Style>
+
+        <Style Selector="Button.danger">
+            <Setter Property="Background" Value="{StaticResource DangerMutedBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="24,12" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="MinHeight" Value="44" />
+        </Style>
+        <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#5C3539" />
+        </Style>
+
+        <!-- Status chips for the live marker. -->
+        <Style Selector="Border.chip">
+            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="Padding" Value="12,5" />
+        </Style>
+
+        <Style Selector="ListBox.playlist">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="ListBox.playlist > ItemsPresenter > StackPanel">
+            <Setter Property="Spacing" Value="6" />
+        </Style>
+        <Style Selector="ListBoxItem">
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource CardHoverBrush}" />
+        </Style>
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource AccentMutedBrush}" />
+        </Style>
     </Application.Styles>
 </Application>

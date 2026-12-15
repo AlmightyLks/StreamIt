@@ -43,4 +43,28 @@ public sealed class SessionTests
         session.OnProgress("out_time_us=4000000"); // Never goes backwards
         session.GetResumePoint().ShouldBe(new ResumePoint("b.mp4", TimeSpan.FromSeconds(1.5)));
     }
+
+    [TestMethod]
+    public void OnAir_NothingSent_IsNull()
+    {
+        var session = new Session(Start);
+        session.OnProgress("frame=12");
+
+        session.OnAir.ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void OnAir_PicksTheVideoOnAirAndHowFarIntoIt()
+    {
+        var session = new Session(start: null);
+        session.Played("a.mp4", TimeSpan.Zero, seek: TimeSpan.FromSeconds(10));
+        session.Played("b.mp4", TimeSpan.FromSeconds(5), TimeSpan.Zero);
+        session.Played("c.mp4", TimeSpan.FromSeconds(9), TimeSpan.Zero); // Already fed, not yet on air
+
+        session.OnProgress("out_time_us=3000000");
+        session.OnAir.ShouldBe(("a.mp4", TimeSpan.FromSeconds(13)));
+
+        session.OnProgress("out_time_us=6500000");
+        session.OnAir.ShouldBe(("b.mp4", TimeSpan.FromSeconds(1.5)));
+    }
 }

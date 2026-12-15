@@ -126,8 +126,62 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
-    public async Task StartAsync_SkipsFilesThatAreNotVideos()
+    public async Task SkipAsync_EndsTheVideoOnAirAndPlaysTheNextOne()
     {
+        // A long video on air leaves the time to skip it while it plays.
+        var onAir = _folder.PathTo("on-air.mp4");
+        if (!await TestVideos.TryCreateAsync(onAir, 3, TestContext.CancellationToken))
+            Assert.Inconclusive("ffmpeg is not installed.");
+
+        var playlist = new Playlist();
+        playlist.Add(onAir);
+        playlist.Add(Clips.PathTo("b.mp4"));
+
+        var skipped = false;
+        Livestream livestream = null!;
+        var log = await StreamAsync(playlist, log =>
+        {
+            if (!skipped && log.Any(line => line.StartsWith("Playing ") && line.Contains("on-air.mp4")))
+            {
+                skipped = true;
+                livestream.Skip();
+            }
+            return Task.FromResult(skipped && log.Any(line => line.StartsWith("Playing ") && line.Contains("b.mp4")));
+        }, created: stream => livestream = stream);
+
+        var next = Array.FindIndex(log, line => line.StartsWith("Playing ") && line.Contains("b.mp4"));
+        (next > 0).ShouldBeTrue();
+        log.ShouldContain(line => line.StartsWith("Skipped ") && line.Contains("on-air.mp4"));
+        log[..next].Count(line => line.StartsWith("Playing ") && line.Contains("on-air.mp4"))
+            .ShouldBe(1, "The skipped video must not come back before the next one plays");
+        log[..next].ShouldNotContain(line => line.StartsWith("Feeder for "));
+        Restarts(log).ShouldBe([], "Skipping must not reconnect the sender");
+        ShouldBeContinuous(await GetVideoTimestampsAsync(Output));
+    }
+
+    [TestMethod]
+    public async Task NowPlaying_WhileStreaming_SaysWhatIsOnAir()
+    {
+        var playlist = new Playlist();
+        playlist.Add(Clips.PathTo("a.mp4"));
+        playlist.Add(Clips.PathTo("b.mp4"));
+
+        Livestream livestream = null!;
+        (string Video, TimeSpan Position)? playing = null;
+        await StreamAsync(playlist, async _ =>
+        {
+            if (await TestStream.HasStreamTimeAsync(Output, 1, TestContext.CancellationToken))
+                playing = livestream.NowPlaying;
+            return playing is not null;
+        }, created: stream => livestream = stream);
+
+        playing.ShouldNotBeNull();
+        playing.Value.Video.ShouldBeOneOf(Clips.PathTo("a.mp4"), Clips.PathTo("b.mp4"));
+        playing.Value.Position.ShouldBeGreaterThanOrEqualTo(TimeSpan.Zero);
+    }
+
+    [TestMethod]
+    public async Task StartAsync_SkipsFilesThatAreNotVideos()    {
         await File.WriteAllTextAsync(_folder.PathTo("videos/a.mp4"), "not a video", TestContext.CancellationToken);
         File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/b.mp4"));
 
@@ -406,10 +460,11 @@ public sealed class StreamingTests : IDisposable
         LivestreamSource source,
         Func<IReadOnlyCollection<string>, Task<bool>>? until = null,
         LivestreamSettings? settings = null,
-        ResumePoint? resume = null)
+        ResumePoint? resume = null,
+        Action<Livestream>? created = null)
     {
         var log = new ConcurrentQueue<string>();
-        await RunAsync(source, until is null ? null : () => until(log), settings, log: log.Enqueue, resume: resume);
+        await RunAsync(source, until is null ? null : () => until(log), settings, log: log.Enqueue, resume: resume, created: created);
         return [.. log];
     }
 
@@ -422,7 +477,8 @@ public sealed class StreamingTests : IDisposable
         LivestreamDestination? destination = null,
         ResumePoint? resume = null,
         TimeSpan? stallTimeout = null,
-        TimeSpan? healthyAfter = null)
+        TimeSpan? healthyAfter = null,
+        Action<Livestream>? created = null)
     {
         // Short waits between restarts keep the restart tests quick.
         var livestream = new Livestream
@@ -437,6 +493,7 @@ public sealed class StreamingTests : IDisposable
             HealthyAfter = healthyAfter ?? TimeSpan.FromMinutes(1),
             StallTimeout = stallTimeout ?? TimeSpan.FromSeconds(15),
         };
+        created?.Invoke(livestream);
 
         return TestStream.RunUntilAsync(livestream, until, TestContext.CancellationToken, resume);
     }

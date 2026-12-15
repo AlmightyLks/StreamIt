@@ -125,12 +125,19 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 ## Milestone 4: Desktop app
 
-- [ ] Setup view: platform, stream key, drag and drop, playlist with conversion progress, quality, shuffle, Go live
-- [ ] Live view: preview image, now playing and next, connection health, Skip, Stop
-- [ ] Playlist editing while live: add videos, remove queued ones and move them around
+- [x] Setup view: platform, stream key, drag and drop, playlist with conversion progress, quality, shuffle, Go live
+  - Local, YouTube or Twitch; the key goes in the system keychain, the videos in through a folder picker or drag and drop
+  - Quality presets, from "match the videos" to 1080p60 at 6 Mbit/s; shuffle plays them in a random order
+  - "Convert ahead of time" turns the whole playlist into the stream's format first, with each video's progress shown, into the user's data folder
+- [x] Live view: preview image, now playing and next, connection health, Skip, Stop
+  - The preview is a frame of the video on air, grabbed every couple of seconds
+  - The numbers come from the engine's statistics: bitrate, frame rate, dropped frames, resolution, CPU, RAM, machine load
+- [x] Playlist editing while live: add videos, remove queued ones and move them around
   - Only in the desktop app; the CLI keeps streaming a folder
-- [ ] Stream key in the system keychain
-- [ ] Reminder to mark Twitch streams as reruns
+- [x] Stream key in the system keychain
+  - Windows Credential Manager, the macOS Keychain, or the Linux Secret Service; without one, keys are kept for the session and the app says so
+- [x] Reminder to mark Twitch streams as reruns
+  - Asked before going live to Twitch, and shown as a note while the stream runs
 
 **Done when:** a first-time user goes live without help.
 
