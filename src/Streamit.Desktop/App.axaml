@@ -130,6 +130,8 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Width" Value="40" />
             <Setter Property="Height" Value="40" />
+            <!-- The theme leaves radio buttons at the left; the rail holds them in the middle. -->
+            <Setter Property="HorizontalAlignment" Value="Center" />
             <Setter Property="Template">
                 <ControlTemplate>
                     <Panel>
@@ -164,13 +166,11 @@
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="0" />
         </Style>
-        <Style Selector="ListBox.playlist > ItemsPresenter > StackPanel">
-            <Setter Property="Spacing" Value="6" />
-        </Style>
         <Style Selector="ListBoxItem">
             <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
             <Setter Property="CornerRadius" Value="10" />
             <Setter Property="Padding" Value="14,10" />
+            <Setter Property="Margin" Value="0,3" />
             <Setter Property="MinHeight" Value="0" />
         </Style>
         <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">

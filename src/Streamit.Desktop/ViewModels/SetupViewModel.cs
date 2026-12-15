@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Streamit.Desktop.Services;
@@ -72,6 +73,10 @@ public partial class SetupViewModel : ViewModelBase
 
         // The empty-state hint follows the list.
         Videos.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasVideos));
+
+        // A new frame in the cache changes what the folders take; follow it, a moment after the
+        // last of a folder's frames lands.
+        Thumbnails.CacheChanged += () => Dispatcher.UIThread.Post(DebounceStorageRefresh);
 
         _ = RefreshStorageAsync();
     }
@@ -201,6 +206,18 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty]
     private string _streamKey = "";
 
+    /// <summary>Whether the stream key is shown as text instead of dots.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KeyMaskChar))]
+    private bool _showKey;
+
+    /// <summary>What hides the key in the key field: dots, or nothing when it is revealed.</summary>
+    public char KeyMaskChar => ShowKey ? '\0' : '•';
+
+    /// <summary>Shows the key as text, or hides it again.</summary>
+    [RelayCommand]
+    private void ToggleKeyVisibility() => ShowKey = !ShowKey;
+
     [ObservableProperty]
     private string _folder = "";
 
@@ -311,15 +328,37 @@ public partial class SetupViewModel : ViewModelBase
     /// <summary>Whether clearing the prepared videos is safe right now; while a stream runs it isn't.</summary>
     public Func<bool>? CanClearPrepared { get; set; }
 
+    private CancellationTokenSource? _storageRefresh;
+
+    private void DebounceStorageRefresh()
+    {
+        _storageRefresh?.Cancel();
+        var refreshing = new CancellationTokenSource();
+        _storageRefresh = refreshing;
+        _ = RefreshStorageLaterAsync(refreshing.Token);
+    }
+
+    private async Task RefreshStorageLaterAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(800, cancellationToken);
+            await RefreshStorageAsync();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
     /// <summary>Remembers how much room Streamit's own folders take.</summary>
     [RelayCommand]
     private async Task RefreshStorageAsync()
     {
         try
         {
-            var (prepared, logs) = await DiskUsage.MeasureAsync();
+            var (prepared, thumbnails, logs) = await DiskUsage.MeasureAsync();
             HasPreparedVideos = prepared > 0;
-            StorageText = $"Prepared videos: {DiskUsage.Format(prepared)} · Logs: {DiskUsage.Format(logs)}";
+            StorageText = $"Prepared videos: {DiskUsage.Format(prepared)} · Thumbnails: {DiskUsage.Format(thumbnails)} · Logs: {DiskUsage.Format(logs)}";
         }
         catch (Exception)
         {
@@ -383,7 +422,11 @@ public partial class SetupViewModel : ViewModelBase
         try
         {
             await foreach (var video in new FolderSource(path).GetVideosAsync(loading.Token))
-                Videos.Add(new VideoItemViewModel(video));
+            {
+                var item = new VideoItemViewModel(video);
+                Videos.Add(item);
+                _ = item.LoadThumbnailAsync(loading.Token);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -395,7 +438,9 @@ public partial class SetupViewModel : ViewModelBase
     {
         foreach (var path in paths.Where(path => File.Exists(path) && FolderSource.VideoExtensions.Contains(Path.GetExtension(path).TrimStart('.'))))
         {
-            Videos.Add(new VideoItemViewModel(path));
+            var item = new VideoItemViewModel(path);
+            Videos.Add(item);
+            _ = item.LoadThumbnailAsync(CancellationToken.None);
             if (Folder.Length is 0)
                 Folder = Path.GetDirectoryName(path) ?? "";
         }
@@ -403,6 +448,23 @@ public partial class SetupViewModel : ViewModelBase
 
     [RelayCommand]
     private void RemoveVideo(VideoItemViewModel video) => Videos.Remove(video);
+
+    /// <summary>Moves one video up or down the playlist. The on-air video can't move while streaming.</summary>
+    [RelayCommand]
+    private void MoveUp(VideoItemViewModel video)
+    {
+        var index = Videos.IndexOf(video);
+        if (index > 0)
+            Videos.Move(index, index - 1);
+    }
+
+    [RelayCommand]
+    private void MoveDown(VideoItemViewModel video)
+    {
+        var index = Videos.IndexOf(video);
+        if (index >= 0 && index < Videos.Count - 1)
+            Videos.Move(index, index + 1);
+    }
 
     [RelayCommand(IncludeCancelCommand = true)]
     private async Task GoLiveAsync(CancellationToken cancellationToken)

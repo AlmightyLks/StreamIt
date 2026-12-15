@@ -1,4 +1,7 @@
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Streamit.Desktop.Services;
 
 namespace Streamit.Desktop.ViewModels;
 
@@ -32,6 +35,35 @@ public partial class VideoItemViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isNext;
+
+    [ObservableProperty]
+    private IImage? _thumbnail;
+
+    /// <summary>Whether a frame of the video is there to show.</summary>
+    public bool HasThumbnail => Thumbnail is not null;
+
+    partial void OnThumbnailChanged(IImage? value) => OnPropertyChanged(nameof(HasThumbnail));
+
+    /// <summary>
+    /// Puts a frame from the video beside its name, pulled out in the background. A video without a
+    /// readable frame simply shows no picture. Loaded small, so a long playlist doesn't eat memory.
+    /// </summary>
+    public async Task LoadThumbnailAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var file = await Thumbnails.GetFileAsync(Path, cancellationToken);
+            if (file is null)
+                return;
+
+            await using var stream = File.OpenRead(file);
+            Thumbnail = Bitmap.DecodeToWidth(stream, 128);
+        }
+        catch (Exception)
+        {
+            // No picture is fine: the frame may be impossible to take, or the folder changed.
+        }
+    }
 
     /// <summary>What the video is doing, shown beside its name; empty while it just waits.</summary>
     public string StateText => State switch

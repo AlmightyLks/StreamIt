@@ -10,10 +10,10 @@
 
             <TextBlock Classes="h1" Text="Set up your stream" />
 
-            <!-- Where the stream goes -->
+            <!-- Stream destination: where the stream goes. Further destinations join the radio row. -->
             <Border Classes="card">
                 <StackPanel Spacing="18">
-                    <TextBlock Classes="h2" Text="Where to stream" />
+                    <TextBlock Classes="h2" Text="Stream destination" />
                     <StackPanel Orientation="Horizontal" Spacing="24">
                         <RadioButton GroupName="destination" Content="Local (for testing)"
                                      IsChecked="{Binding Destination, Converter={x:Static conv:EnumToBoolConverter.Instance}, ConverterParameter=Local}" />
@@ -23,10 +23,23 @@
                                      IsChecked="{Binding Destination, Converter={x:Static conv:EnumToBoolConverter.Instance}, ConverterParameter=Twitch}" />
                     </StackPanel>
 
-                    <TextBox PlaceholderText="Stream key"
-                             Text="{Binding StreamKey}"
-                             PasswordChar="•"
-                             IsVisible="{Binding NeedsKey}" />
+                    <Grid IsVisible="{Binding NeedsKey}">
+                        <TextBox PlaceholderText="Stream key"
+                                 Text="{Binding StreamKey}"
+                                 PasswordChar="{Binding KeyMaskChar}"
+                                 Padding="12,0,52,0" />
+                        <Button Classes="quiet" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Margin="0,0,8,0" Padding="6" CornerRadius="6"
+                                Command="{Binding ToggleKeyVisibilityCommand}"
+                                ToolTip.Tip="Show or hide the key">
+                            <Panel>
+                                <PathIcon Width="18" Height="18"
+                                          Data="F0 M12,5 C7.3,5 3.6,8.2 2,12 C3.6,15.8 7.3,19 12,19 C16.7,19 20.4,15.8 22,12 C20.4,8.2 16.7,5 12,5 Z M12,15.5 A3.5,3.5 0 1 0 12,8.5 A3.5,3.5 0 1 0 12,15.5 Z" />
+                                <PathIcon Width="18" Height="18" IsVisible="{Binding ShowKey}"
+                                          Data="F1 M3.2,1.8 L22.2,20.8 L20.8,22.2 L1.8,3.2 Z" />
+                            </Panel>
+                        </Button>
+                    </Grid>
                     <TextBlock Classes="secondary" Text="Your key is kept in this computer's credential store, never in a file."
                                IsVisible="{Binding NeedsKey}" />
                     <TextBlock Classes="secondary" Text="{Binding KeychainProblem, Mode=OneWay}" />
@@ -36,26 +49,53 @@
                 </StackPanel>
             </Border>
 
-            <!-- What to play -->
+            <!-- Video source: what to play. The folder picker is the one source so far; further
+                 kinds of source would add their own chooser beside it. -->
             <Border Classes="card">
                 <StackPanel Spacing="18">
-                    <TextBlock Classes="h2" Text="Videos" />
+                    <TextBlock Classes="h2" Text="Video source" />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                         <TextBox Text="{Binding Folder}" IsReadOnly="True" PlaceholderText="Choose a folder of videos" />
                         <Button Grid.Column="1" Content="Browse…" MinWidth="110" Click="Browse" />
                     </Grid>
                     <TextBlock Classes="secondary" Text="Or drag videos, a folder, or both onto the window." />
 
+                    <!-- Virtualized: only the rows on screen are built, so a huge folder scrolls. -->
                     <ListBox Classes="playlist" ItemsSource="{Binding Videos}" MaxHeight="300"
                              IsVisible="{Binding HasVideos}">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:VideoItemViewModel">
-                                <Grid ColumnDefinitions="*,Auto,Auto">
-                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="1" Classes="secondary" Text="{Binding StateText}"
+                                <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+                                    <StackPanel Orientation="Vertical" Spacing="2" VerticalAlignment="Center">
+                                        <Button Classes="quiet" Padding="4,2" CornerRadius="6"
+                                                Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).MoveUpCommand}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip.Tip="Move up">
+                                            <PathIcon Width="14" Height="14" Data="M12,6 L19,14 L5,14 Z" />
+                                        </Button>
+                                        <Button Classes="quiet" Padding="4,2" CornerRadius="6"
+                                                Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).MoveDownCommand}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip.Tip="Move down">
+                                            <PathIcon Width="14" Height="14" Data="M12,18 L5,10 L19,10 Z" />
+                                        </Button>
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Width="112" Height="63" CornerRadius="8" ClipToBounds="True"
+                                            Background="{StaticResource BackdropBrush}" VerticalAlignment="Center"
+                                            Margin="8,0,0,0">
+                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"
+                                               IsVisible="{Binding HasThumbnail}" />
+                                    </Border>
+                                    <TextBlock Grid.Column="2" Text="{Binding Name}" VerticalAlignment="Center"
+                                               Margin="14,0,0,0" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="3" Classes="secondary" Text="{Binding StateText}"
                                                Margin="14,0" VerticalAlignment="Center" />
-                                    <Button Grid.Column="2" Classes="quiet" Content="Remove"
+                                    <Button Grid.Column="4" Classes="quiet" Content="Remove"
                                             Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).RemoveVideoCommand}"
                                             CommandParameter="{Binding}" />
                                 </Grid>

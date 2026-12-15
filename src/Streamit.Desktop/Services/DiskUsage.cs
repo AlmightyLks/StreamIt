@@ -12,17 +12,20 @@ public static class DiskUsage
 
     public static readonly string PreparedFolder = Path.Combine(DataFolder, "prepared");
 
+    public static readonly string ThumbnailsFolder = Path.Combine(DataFolder, "thumbnails");
+
     public static readonly string LogsFolder = Path.Combine(DataFolder, "logs");
 
     /// <summary>
-    /// Measures both folders on worker threads, so a big folder doesn't hold up the interface.
+    /// Measures the folders on worker threads, so a big folder doesn't hold up the interface.
     /// Folders that are missing or can't be read count as empty.
     /// </summary>
-    public static async Task<(long Prepared, long Logs)> MeasureAsync()
+    public static async Task<(long Prepared, long Thumbnails, long Logs)> MeasureAsync()
     {
         var prepared = Task.Run(() => FolderSize(PreparedFolder));
+        var thumbnails = Task.Run(() => FolderSize(ThumbnailsFolder));
         var logs = Task.Run(() => FolderSize(LogsFolder));
-        return (await prepared, await logs);
+        return (await prepared, await thumbnails, await logs);
     }
 
     /// <summary>Deletes the converted-ahead videos; they are remade the next time they are needed.</summary>

@@ -40,21 +40,31 @@
                     </Grid>
                     <ListBox x:Name="QueueList" Classes="playlist" ItemsSource="{Binding Queue}" MaxHeight="300"
                              IsVisible="{Binding HasQueue}">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:VideoItemViewModel">
-                                <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
-                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
-                                               TextTrimming="CharacterEllipsis"
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
+                                    <Border Width="112" Height="63" CornerRadius="8" ClipToBounds="True"
+                                            Background="{StaticResource BackdropBrush}" VerticalAlignment="Center">
+                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"
+                                               IsVisible="{Binding HasThumbnail}" />
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
+                                               Margin="14,0,0,0" TextTrimming="CharacterEllipsis"
                                                FontWeight="{Binding IsOnAir, Converter={x:Static conv:BoolToWeightConverter.Instance}}" />
-                                    <TextBlock Grid.Column="1" Classes="secondary" Text="on air" Margin="12,0,0,0"
+                                    <TextBlock Grid.Column="2" Classes="secondary" Text="on air" Margin="12,0,0,0"
                                                VerticalAlignment="Center" IsVisible="{Binding IsOnAir}" />
-                                    <TextBlock Grid.Column="2" Classes="secondary" Text="next" Margin="12,0,0,0"
+                                    <TextBlock Grid.Column="3" Classes="secondary" Text="next" Margin="12,0,0,0"
                                                VerticalAlignment="Center" IsVisible="{Binding IsNext}" />
-                                    <Button Grid.Column="3" Classes="quiet" Content="Up" Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).MoveUpCommand}"
+                                    <Button Grid.Column="4" Classes="quiet" Content="Up" Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).MoveUpCommand}"
                                             CommandParameter="{Binding}" IsEnabled="{Binding !IsOnAir}" />
-                                    <Button Grid.Column="4" Classes="quiet" Content="Down" Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).MoveDownCommand}"
+                                    <Button Grid.Column="5" Classes="quiet" Content="Down" Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).MoveDownCommand}"
                                             CommandParameter="{Binding}" IsEnabled="{Binding !IsOnAir}" />
-                                    <Button Grid.Column="5" Classes="quiet" Content="Remove" Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).RemoveCommand}"
+                                    <Button Grid.Column="6" Classes="quiet" Content="Remove" Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).RemoveCommand}"
                                             CommandParameter="{Binding}" IsEnabled="{Binding !IsOnAir}" />
                                 </Grid>
                             </DataTemplate>
