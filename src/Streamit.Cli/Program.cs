@@ -1,4 +1,5 @@
 ﻿using System.CommandLine;
+using System.CommandLine.Parsing;
 using System.Globalization;
 using Serilog;
 using Serilog.Events;
@@ -9,17 +10,33 @@ using Streamit.Engine.Sources;
 const string YouTubeKeyVariable = "STREAMIT_YOUTUBE_KEY";
 const string TwitchKeyVariable = "STREAMIT_TWITCH_KEY";
 
-var folderArgument = new Argument<string>("folder")
+// Says what's wrong in plain words; the ranges are checked together with the config file's values.
+static Func<ArgumentResult, int?> WholeNumber(string option) => result =>
 {
-    Description = "Folder of videos to stream",
+    if (int.TryParse(result.Tokens.Single().Value, out var number))
+        return number;
+
+    result.AddError($"{option} must be a whole number.");
+    return null;
 };
 
-var portOption = new Option<int>("--port")
+var folderArgument = new Argument<string?>("folder")
 {
-    Description = "Local UDP port to stream to",
-    DefaultValueFactory = _ => 1234,
+    Description = "Folder of videos to stream. Can also come from the config file",
+    Arity = ArgumentArity.ZeroOrOne,
 };
- 
+
+var configOption = new Option<string?>("--config")
+{
+    Description = "JSON file with folder, destination, port, bitrate, resolution, fps and logFolder. Options given here win over it",
+};
+
+var portOption = new Option<int?>("--port")
+{
+    Description = "Local UDP port to stream to. Default: 1234",
+    CustomParser = WholeNumber("--port"),
+};
+
 var youTubeKeyOption = new Option<string?>("--youtube-key")
 {
     Description = $"Stream to YouTube with this stream key instead of to the local port. Can also come from {YouTubeKeyVariable}",
@@ -33,14 +50,7 @@ var twitchKeyOption = new Option<string?>("--twitch-key")
 var bitrateOption = new Option<int?>("--bitrate")
 {
     Description = "Video bitrate in kbit/s. Re-encodes the video live; leave out to copy the files unchanged",
-    CustomParser = result =>
-    {
-        if (int.TryParse(result.Tokens.Single().Value, out var kbps) && kbps > 0)
-            return kbps;
-
-        result.AddError("--bitrate must be a whole number greater than 0.");
-        return null;
-    },
+    CustomParser = WholeNumber("--bitrate"),
 };
 
 var resolutionOption = new Option<VideoSize?>("--resolution")
@@ -59,27 +69,18 @@ var resolutionOption = new Option<VideoSize?>("--resolution")
 var fpsOption = new Option<int?>("--fps")
 {
     Description = "Output frames per second when re-encoding, like 30 or 60. Needs --bitrate",
-    CustomParser = result =>
-    {
-        if (int.TryParse(result.Tokens.Single().Value, out var fps) && fps is > 0 and <= 240)
-            return fps;
-
-        result.AddError("--fps must be a whole number from 1 to 240.");
-        return null;
-    },
+    CustomParser = WholeNumber("--fps"),
 };
 
-var logFolderOption = new Option<string>("--log-folder")
+var logFolderOption = new Option<string?>("--log-folder")
 {
     Description = "Where to write log files, one per day; the newest 14 are kept",
-    DefaultValueFactory = _ => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
-        "streamit", "logs"),
 };
 
 var rootCommand = new RootCommand("Streams a folder of videos as one continuous livestream")
 {
     folderArgument,
+    configOption,
     portOption,
     youTubeKeyOption,
     twitchKeyOption,
@@ -89,44 +90,44 @@ var rootCommand = new RootCommand("Streams a folder of videos as one continuous 
     logFolderOption,
 };
 
-// Size and frame rate can only change when the video is re-encoded.
-rootCommand.Validators.Add(result =>
-{
-    if (result.GetValue(bitrateOption) is null && (result.GetValue(resolutionOption) is not null || result.GetValue(fpsOption) is not null))
-        result.AddError("--resolution and --fps need --bitrate, because they re-encode the video.");
-});
-
 rootCommand.SetAction(async (parseResult, cancellationToken) =>
 {
-    // Keys given as options win over the environment. The variables are read here, not as
-    // default values, so --help never prints a key.
-    var keys = (YouTube: Clean(parseResult.GetValue(youTubeKeyOption)), Twitch: Clean(parseResult.GetValue(twitchKeyOption)));
-    if (keys is (null, null))
-        keys = (Clean(Environment.GetEnvironmentVariable(YouTubeKeyVariable)), Clean(Environment.GetEnvironmentVariable(TwitchKeyVariable)));
-
-    LivestreamDestination? destination = keys switch
+    var configPath = parseResult.GetValue(configOption);
+    StreamConfig config;
+    LivestreamDestination destination;
+    try
     {
-        (not null, not null) => null,
-        ({ } youTubeKey, null) => new YouTubeDestination(youTubeKey),
-        (null, { } twitchKey) => new TwitchDestination(twitchKey),
-        _ => new LocalDestination(parseResult.GetValue(portOption)),
-    };
+        var commandLine = new StreamConfig
+        {
+            Folder = parseResult.GetValue(folderArgument),
+            Port = parseResult.GetValue(portOption),
+            Bitrate = parseResult.GetValue(bitrateOption),
+            Resolution = parseResult.GetValue(resolutionOption),
+            Fps = parseResult.GetValue(fpsOption),
+            LogFolder = parseResult.GetValue(logFolderOption),
+        };
+        config = configPath is null ? commandLine : commandLine.Over(StreamConfig.Load(configPath));
 
-    if (destination is null)
+        if (config.GetProblem() is { } problem)
+            throw new InvalidDataException(problem);
+
+        // Keys given as options win over the environment. The variables are read here, not as
+        // default values, so --help never prints a key.
+        destination = config.CreateDestination(
+            new(parseResult.GetValue(youTubeKeyOption), parseResult.GetValue(twitchKeyOption)),
+            new(Environment.GetEnvironmentVariable(YouTubeKeyVariable), Environment.GetEnvironmentVariable(TwitchKeyVariable)));
+    }
+    catch (InvalidDataException e)
     {
-        Console.Error.WriteLine("Give a stream key for YouTube or for Twitch, not both.");
+        Console.Error.WriteLine(e.Message);
         return 1;
     }
 
-    var folder = Path.GetFullPath(parseResult.GetValue(folderArgument)!);
-    var settings = new LivestreamSettings
-    {
-        VideoBitrateKbps = parseResult.GetValue(bitrateOption),
-        Resolution = parseResult.GetValue(resolutionOption),
-        FrameRate = parseResult.GetValue(fpsOption),
-    };
-
-    var logFolder = Path.GetFullPath(parseResult.GetValue(logFolderOption)!);
+    var folder = Path.GetFullPath(config.Folder!);
+    var settings = config.ToSettings();
+    var logFolder = Path.GetFullPath(config.LogFolder ?? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+        "streamit", "logs"));
     using var log = new LoggerConfiguration()
         .WriteTo.Console(
             outputTemplate: "{Timestamp:HH:mm:ss} {Level:u3} {Message:lj}{NewLine}",
@@ -142,6 +143,8 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         .CreateLogger();
 
     // Everything but the stream key, which the destination leaves out.
+    if (configPath is not null)
+        log.Information("Config file: {Config}", Path.GetFullPath(configPath));
     log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
     if (settings.VideoBitrateKbps is { } kbps)
         log.Information("Video: re-encoded at {BitrateKbps} kbit/s, {Size}, {FrameRate}", kbps,
@@ -180,8 +183,6 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
     }
 
     return 0;
-
-    static string? Clean(string? key) => string.IsNullOrWhiteSpace(key) ? null : key.Trim();
 });
 
 return await rootCommand.Parse(args).InvokeAsync();
