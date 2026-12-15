@@ -13,7 +13,7 @@
             <!-- Where the stream goes -->
             <Border Classes="card">
                 <StackPanel Spacing="18">
-                    <TextBlock Classes="h2" Text="Where to watch" />
+                    <TextBlock Classes="h2" Text="Where to stream" />
                     <StackPanel Orientation="Horizontal" Spacing="24">
                         <RadioButton GroupName="destination" Content="Local (for testing)"
                                      IsChecked="{Binding Destination, Converter={x:Static conv:EnumToBoolConverter.Instance}, ConverterParameter=Local}" />
