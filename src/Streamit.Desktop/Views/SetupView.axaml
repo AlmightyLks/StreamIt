@@ -81,7 +81,32 @@
             <Border Classes="card">
                 <StackPanel Spacing="18">
                     <TextBlock Classes="h2" Text="Quality" />
-                    <ComboBox ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" MinWidth="320" />
+                    <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding Preset}" MinWidth="340"
+                              HorizontalAlignment="Left" />
+                    <StackPanel Orientation="Horizontal" Spacing="24" IsEnabled="{Binding !Unchanged}">
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="secondary" Text="Resolution" />
+                            <ComboBox ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}"
+                                      MinWidth="180" />
+                        </StackPanel>
+                        <StackPanel Spacing="6" IsVisible="{Binding CustomResolution}">
+                            <TextBlock Classes="secondary" Text="Size" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox Text="{Binding WidthText}" MinWidth="72" />
+                                <TextBlock Text="×" VerticalAlignment="Center" Classes="secondary" />
+                                <TextBox Text="{Binding HeightText}" MinWidth="72" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="secondary" Text="Frame rate" />
+                            <ComboBox ItemsSource="{Binding FrameRates}" SelectedItem="{Binding FrameRate}"
+                                      MinWidth="110" />
+                        </StackPanel>
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="secondary" Text="Bitrate (kbit/s)" />
+                            <TextBox Text="{Binding BitrateText}" MinWidth="110" />
+                        </StackPanel>
+                    </StackPanel>
                     <TextBlock Classes="secondary"
                                Text="A lower quality costs less upload and less CPU. The videos are converted to match while streaming, unless they are converted ahead of time above." />
                 </StackPanel>

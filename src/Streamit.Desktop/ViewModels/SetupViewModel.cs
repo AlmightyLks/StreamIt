@@ -16,21 +16,43 @@ public enum StreamDestination
 }
 
 /// <summary>
-/// One video quality: the size, frame rate and bitrate every video is converted to, or the files'
-/// own when they are sent unchanged.
+/// A named quality that fills in the resolution, frame rate and bitrate fields at once, or marks
+/// them as chosen by hand.
 /// </summary>
-public sealed record QualityPreset(string Name, int? BitrateKbps, VideoSize? Size, int? FrameRate)
+public sealed record QualityPreset(string Name, bool Unchanged, VideoSize? Size, int? FrameRate, int? BitrateKbps)
 {
+    public static readonly QualityPreset UnchangedPreset = new("Match the videos (sent unchanged)", true, null, null, null);
+    public static readonly QualityPreset CustomPreset = new("Custom", false, null, null, null);
+
     public static IReadOnlyList<QualityPreset> All { get; } =
     [
-        new("Match the videos (sent unchanged)", null, null, null),
-        new("1080p60 at 6 Mbit/s", 6000, new VideoSize(1920, 1080), 60),
-        new("1080p30 at 6 Mbit/s", 6000, new VideoSize(1920, 1080), 30),
-        new("720p60 at 4.5 Mbit/s", 4500, new VideoSize(1280, 720), 60),
-        new("720p30 at 3 Mbit/s", 3000, new VideoSize(1280, 720), 30),
+        UnchangedPreset,
+        new("1080p60, 6000 kbit/s", false, new VideoSize(1920, 1080), 60, 6000),
+        new("1080p30, 6000 kbit/s", false, new VideoSize(1920, 1080), 30, 6000),
+        new("720p60, 4500 kbit/s", false, new VideoSize(1280, 720), 60, 4500),
+        new("720p30, 3000 kbit/s", false, new VideoSize(1280, 720), 30, 3000),
+        CustomPreset,
     ];
 
     public override string ToString() => Name;
+}
+
+/// <summary>One of the common resolutions, or the choice to type one by hand.</summary>
+public sealed record ResolutionOption(string Name, VideoSize? Size)
+{
+    public static readonly ResolutionOption Custom = new("Custom…", null);
+
+    public static IReadOnlyList<ResolutionOption> All { get; } =
+    [
+        new("1440p", new VideoSize(2560, 1440)),
+        new("1080p", new VideoSize(1920, 1080)),
+        new("720p", new VideoSize(1280, 720)),
+        new("480p", new VideoSize(854, 480)),
+        new("360p", new VideoSize(640, 360)),
+        Custom,
+    ];
+
+    public override string ToString() => Size is { } size ? $"{Name} ({size})" : Name;
 }
 
 /// <summary>What to stream and where, set up before going live.</summary>
@@ -40,6 +62,7 @@ public partial class SetupViewModel : ViewModelBase
     private CancellationTokenSource? _loading;
     private CancellationTokenSource? _savingKey;
     private CancellationTokenSource? _converting;
+    private bool _applying;
 
     public SetupViewModel(Keychain keychain, AppSettings? settings = null)
     {
@@ -59,8 +82,32 @@ public partial class SetupViewModel : ViewModelBase
 
         if (settings.Destination is { } destination && Enum.TryParse(destination, out StreamDestination parsed))
             Destination = parsed;
-        if (settings.QualityIndex is { } index && (uint)index < (uint)QualityPreset.All.Count)
-            Quality = QualityPreset.All[index];
+
+        // The custom preset is set first so the field changes below don't mark it custom again.
+        if (settings.SendUnchanged is true)
+            Preset = QualityPreset.UnchangedPreset;
+        else
+        {
+            Preset = QualityPreset.CustomPreset;
+            if (settings.Resolution is { } resolution)
+            {
+                if (resolution == "custom")
+                    SelectedResolution = ResolutionOption.Custom;
+                else if (VideoSize.TryParse(resolution, out var size))
+                    SelectedResolution = ResolutionOption.All.FirstOrDefault(option => option.Size == size, ResolutionOption.Custom);
+            }
+            if (settings.CustomResolution is { } custom && VideoSize.TryParse(custom, out var customSize))
+            {
+                SelectedResolution = ResolutionOption.Custom;
+                WidthText = customSize.Width.ToString();
+                HeightText = customSize.Height.ToString();
+            }
+            if (settings.FrameRate is { } frameRate && FrameRates.Contains(frameRate))
+                FrameRate = frameRate;
+            if (settings.BitrateKbps is { } bitrate && bitrate > 0)
+                BitrateText = bitrate.ToString();
+        }
+
         Shuffle = settings.Shuffle ?? Shuffle;
         ConvertAhead = settings.ConvertAhead ?? ConvertAhead;
         if (settings.Folder is { } folder && Directory.Exists(folder))
@@ -70,22 +117,68 @@ public partial class SetupViewModel : ViewModelBase
     /// <summary>What to save so the next run starts from this setup.</summary>
     public AppSettings Capture()
     {
-        var quality = 0;
-        for (var i = 0; i < QualityPreset.All.Count; i++)
-            if (QualityPreset.All[i] == Quality)
-            {
-                quality = i;
-                break;
-            }
+        var unchanged = Preset.Unchanged;
+        string? resolution = null;
+        string? customResolution = null;
+        int? frameRate = null;
+        int? bitrateKbps = null;
+        if (!unchanged)
+        {
+            resolution = SelectedResolution.Size?.ToString() ?? "custom";
+            if (SelectedResolution.Size is null
+                && int.TryParse(WidthText, out var width) && int.TryParse(HeightText, out var height))
+                customResolution = $"{width}x{height}";
+            frameRate = FrameRate;
+            bitrateKbps = int.TryParse(BitrateText, out var bitrate) && bitrate > 0 ? bitrate : null;
+        }
 
         return new AppSettings
         {
             Destination = Destination.ToString(),
             Folder = Folder.Length is 0 ? null : Folder,
-            QualityIndex = quality,
+            SendUnchanged = unchanged,
+            Resolution = resolution,
+            CustomResolution = customResolution,
+            FrameRate = frameRate,
+            BitrateKbps = bitrateKbps,
             Shuffle = Shuffle,
             ConvertAhead = ConvertAhead,
         };
+    }
+
+    /// <summary>
+    /// The chosen size, frame rate and bitrate every video is converted to, or null when the videos
+    /// are sent unchanged. A problem with the numbers is returned as text.
+    /// </summary>
+    private (VideoSize Size, int FrameRate, int BitrateKbps)? QualityChoice(out string? problem)
+    {
+        problem = null;
+        if (Preset.Unchanged)
+            return null;
+
+        VideoSize size;
+        if (SelectedResolution.Size is { } known)
+        {
+            size = known;
+        }
+        else
+        {
+            if (!int.TryParse(WidthText, out var width) || !int.TryParse(HeightText, out var height)
+                || width <= 0 || height <= 0 || width % 2 != 0 || height % 2 != 0)
+            {
+                problem = "Give a custom resolution as even whole numbers, like 1280 and 720.";
+                return null;
+            }
+            size = new VideoSize(width, height);
+        }
+
+        if (!int.TryParse(BitrateText, out var bitrate) || bitrate <= 0)
+        {
+            problem = "Give a bitrate in kbit/s, like 6000.";
+            return null;
+        }
+
+        return (size, FrameRate, bitrate);
     }
 
     /// <summary>Whether any videos are queued, which the empty-state hint follows.</summary>
@@ -110,7 +203,75 @@ public partial class SetupViewModel : ViewModelBase
     private string _folder = "";
 
     [ObservableProperty]
-    private QualityPreset _quality = QualityPreset.All[2];
+    private QualityPreset _preset = QualityPreset.All[2];
+
+    [ObservableProperty]
+    private ResolutionOption _selectedResolution = ResolutionOption.All[1];
+
+    [ObservableProperty]
+    private string _widthText = "1920";
+
+    [ObservableProperty]
+    private string _heightText = "1080";
+
+    [ObservableProperty]
+    private int _frameRate = 30;
+
+    [ObservableProperty]
+    private string _bitrateText = "6000";
+
+    /// <summary>Whether the videos are sent as they are, leaving quality choices out.</summary>
+    public bool Unchanged => Preset.Unchanged;
+
+    /// <summary>Whether the resolution is typed by hand instead of picked from the list.</summary>
+    public bool CustomResolution => SelectedResolution == ResolutionOption.Custom;
+
+    public IReadOnlyList<QualityPreset> Presets => QualityPreset.All;
+
+    public IReadOnlyList<ResolutionOption> Resolutions => ResolutionOption.All;
+
+    public IReadOnlyList<int> FrameRates { get; } = [24, 25, 30, 48, 50, 60];
+
+    partial void OnPresetChanged(QualityPreset value)
+    {
+        OnPropertyChanged(nameof(Unchanged));
+
+        // A preset fills the fields in; the fields' own changes must not mark it custom again.
+        _applying = true;
+        if (value.Size is { } size)
+        {
+            SelectedResolution = ResolutionOption.All.FirstOrDefault(option => option.Size == size, ResolutionOption.Custom);
+            WidthText = size.Width.ToString();
+            HeightText = size.Height.ToString();
+        }
+        if (value.FrameRate is { } frameRate)
+            FrameRate = frameRate;
+        if (value.BitrateKbps is { } bitrate)
+            BitrateText = bitrate.ToString();
+        _applying = false;
+    }
+
+    /// <summary>Editing a field by hand leaves the named presets behind.</summary>
+    private void MarkCustom()
+    {
+        if (_applying || Preset == QualityPreset.CustomPreset)
+            return;
+        Preset = QualityPreset.CustomPreset;
+    }
+
+    partial void OnSelectedResolutionChanged(ResolutionOption value)
+    {
+        OnPropertyChanged(nameof(CustomResolution));
+        MarkCustom();
+    }
+
+    partial void OnWidthTextChanged(string value) => MarkCustom();
+
+    partial void OnHeightTextChanged(string value) => MarkCustom();
+
+    partial void OnFrameRateChanged(int value) => MarkCustom();
+
+    partial void OnBitrateTextChanged(string value) => MarkCustom();
 
     [ObservableProperty]
     private bool _shuffle;
@@ -139,8 +300,6 @@ public partial class SetupViewModel : ViewModelBase
 
     /// <summary>The videos to play, in order.</summary>
     public ObservableCollection<VideoItemViewModel> Videos { get; } = [];
-
-    public IReadOnlyList<QualityPreset> Qualities => QualityPreset.All;
 
     public bool NeedsKey => Destination is not StreamDestination.Local;
 
@@ -224,22 +383,30 @@ public partial class SetupViewModel : ViewModelBase
         try
         {
             IReadOnlyList<string> videos = [.. Videos.Select(video => video.Path)];
-            var settings = new LivestreamSettings
+            var choice = QualityChoice(out var problem);
+            if (problem is not null)
             {
-                VideoBitrateKbps = Quality.BitrateKbps,
-                Resolution = Quality.Size,
-                FrameRate = Quality.FrameRate,
-            };
+                Status = problem;
+                return;
+            }
+
+            var settings = new LivestreamSettings { Encoder = Encoder };
+            if (choice is { } quality)
+            {
+                settings.VideoBitrateKbps = quality.BitrateKbps;
+                settings.Resolution = quality.Size;
+                settings.FrameRate = quality.FrameRate;
+            }
 
             if (ConvertAhead)
             {
-                if (Quality.BitrateKbps is not { } bitrate || Quality.Size is not { } size || Quality.FrameRate is not { } frameRate)
+                if (choice is not { } converted)
                 {
-                    Status = "Converting ahead needs a quality with a bitrate, like 1080p30 at 6 Mbit/s.";
+                    Status = "Converting ahead needs a chosen quality; pick one or turn it off.";
                     return;
                 }
 
-                videos = await ConvertAheadAsync(bitrate, size, frameRate, converting.Token);
+                videos = await ConvertAheadAsync(converted.BitrateKbps, converted.Size, converted.FrameRate, converting.Token);
                 if (videos.Count is 0)
                     return;
             }

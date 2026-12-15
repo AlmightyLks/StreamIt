@@ -14,7 +14,11 @@ public sealed record AppSettings
     public bool? Maximized { get; init; }
     public string? Destination { get; init; }
     public string? Folder { get; init; }
-    public int? QualityIndex { get; init; }
+    public bool? SendUnchanged { get; init; }
+    public string? Resolution { get; init; }
+    public string? CustomResolution { get; init; }
+    public int? FrameRate { get; init; }
+    public int? BitrateKbps { get; init; }
     public bool? Shuffle { get; init; }
     public bool? ConvertAhead { get; init; }
 
