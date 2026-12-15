@@ -26,6 +26,7 @@ public sealed class StreamConfigTests : IDisposable
               "resolution": "1920x1080",
               "fps": 30,
               "logFolder": "logs",
+              "prepareFolder": "prepared",
             }
             """);
 
@@ -38,6 +39,7 @@ public sealed class StreamConfigTests : IDisposable
             Resolution = new VideoSize(1920, 1080),
             Fps = 30,
             LogFolder = Path.Combine(_folder.Path, "logs"),
+            PrepareFolder = Path.Combine(_folder.Path, "prepared"),
         });
         config.GetProblem().ShouldBeNull();
 
@@ -77,9 +79,9 @@ public sealed class StreamConfigTests : IDisposable
     [TestMethod]
     public void Over_OwnValuesWin()
     {
-        var file = new StreamConfig { Folder = "file", Bitrate = 3000, Fps = 30, Port = 1, LogFolder = "log", Destination = StreamPlatform.Twitch, Resolution = new(640, 360) };
+        var file = new StreamConfig { Folder = "file", Bitrate = 3000, Fps = 30, Port = 1, LogFolder = "log", Destination = StreamPlatform.Twitch, Resolution = new(640, 360), PrepareFolder = "prepared" };
 
-        new StreamConfig { Folder = "given", Bitrate = 6000 }.Over(file).ShouldBe(file with { Folder = "given", Bitrate = 6000 });
+        new StreamConfig { Folder = "given", Bitrate = 6000, PrepareFolder = "mine" }.Over(file).ShouldBe(file with { Folder = "given", Bitrate = 6000, PrepareFolder = "mine" });
         file.Over(new StreamConfig()).ShouldBe(file);
     }
 
@@ -98,6 +100,10 @@ public sealed class StreamConfigTests : IDisposable
         (valid with { Bitrate = 1, Fps = 241 }).GetProblem().ShouldNotBeNull().ShouldContain("frame rate");
         (valid with { Fps = 30 }).GetProblem().ShouldNotBeNull().ShouldContain("need a bitrate");
         (valid with { Resolution = new VideoSize(2, 2) }).GetProblem().ShouldNotBeNull().ShouldContain("need a bitrate");
+        (valid with { PrepareFolder = "prepared" }).GetProblem().ShouldBeNull();
+        (valid with { PrepareFolder = "videos/prepared" }).GetProblem().ShouldNotBeNull().ShouldContain("prepare folder");
+        (valid with { Folder = "/videos", PrepareFolder = "/" }).GetProblem().ShouldNotBeNull().ShouldContain("prepare folder");
+        (valid with { Folder = "/videos/sub", PrepareFolder = "/videos" }).GetProblem().ShouldNotBeNull().ShouldContain("prepare folder");
     }
 
     [TestMethod]

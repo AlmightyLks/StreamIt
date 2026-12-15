@@ -32,6 +32,12 @@ public sealed record StreamConfig
     public string? LogFolder { get; init; }
 
     /// <summary>
+    /// Where videos are converted ahead of time instead of just in time. The stream then sends the
+    /// converted copies unchanged.
+    /// </summary>
+    public string? PrepareFolder { get; init; }
+
+    /// <summary>
     /// Reads a config file. Relative folders in it are relative to the folder the file is in.
     /// Throws <see cref="InvalidDataException"/> when the file isn't a valid config.
     /// </summary>
@@ -54,6 +60,7 @@ public sealed record StreamConfig
         {
             Folder = Resolve(config.Folder),
             LogFolder = Resolve(config.LogFolder),
+            PrepareFolder = Resolve(config.PrepareFolder),
         };
 
         string? Resolve(string? folder) => string.IsNullOrWhiteSpace(folder) ? null : Path.GetFullPath(folder, home);
@@ -71,6 +78,7 @@ public sealed record StreamConfig
         Resolution = Resolution ?? fallback.Resolution,
         Fps = Fps ?? fallback.Fps,
         LogFolder = LogFolder ?? fallback.LogFolder,
+        PrepareFolder = PrepareFolder ?? fallback.PrepareFolder,
     };
 
     /// <summary>
@@ -84,8 +92,23 @@ public sealed record StreamConfig
         { Bitrate: <= 0 } => "The bitrate must be greater than 0.",
         { Fps: < 1 or > 240 } => "The frame rate must be from 1 to 240.",
         { Bitrate: null } when Resolution is not null || Fps is not null => "Resolution and frame rate need a bitrate, because they re-encode the video.",
+        { Folder: { } folder, PrepareFolder: { } prepare } when prepare.Length > 0 && (Holds(folder, prepare) || Holds(prepare, folder)) =>
+            "The prepare folder must not hold the video folder or be inside it, or converted videos would be converted again.",
         _ => null,
     };
+
+    /// <summary>Whether <paramref name="outer"/> is <paramref name="inner"/> or holds it.</summary>
+    private static bool Holds(string outer, string inner)
+    {
+        var outerParts = Parts(outer);
+        var innerParts = Parts(inner);
+        return innerParts.Length >= outerParts.Length
+            && outerParts.SequenceEqual(innerParts.Take(outerParts.Length), StringComparer.OrdinalIgnoreCase);
+    }
+
+    // The names between separators, so "/" holds every absolute path and trailing separators don't matter.
+    private static string[] Parts(string path) =>
+        path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
 
     public LivestreamSettings ToSettings() => new()
     {

@@ -54,16 +54,18 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - A capped bitrate dropped to a fraction of the target on calm scenes (0.4 of 6 Mbit/s on a still picture); CBR pads them instead
   - Downside: upload stays at the full rate even for still pictures (about 2 TB a month at 6 Mbit/s)
   - Keyframe every 2 seconds, rate-control window of 1 second
-- [x] Fixed output resolution and frame rate when re-encoding (`--resolution 1920x1080`, `--fps 30`)
+- [x] Fixed output resolution and frame rate when converting (`--resolution 1920x1080`, `--fps 30`)
   - Every video is scaled to fit, keeping its shape, with black bars where it doesn't fill the picture
   - Frames are dropped or repeated to hold one steady rate, for a mix of 30 and 60 fps files
-  - Both need `--bitrate`: copying the files unchanged can't change their size or rate
-  - Without them, the stream takes the first video's size and frame rate
+  - Defaults of 1080p30 at 6 Mbps, where the options and config file leave it out
 - [x] Check each file's format with `ffprobe`, and warn about files the platforms won't take as they are
   - Keyframes over 4 seconds apart, a different resolution, a bitrate over Twitch's cap
-  - Only when the files' own video is sent unchanged; re-encoding fixes all three
+  - Only when the files' own video is sent unchanged; converting fixes all three
 - [x] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds
-  - `VideoConvert` converts ahead of time, into the same format the live re-encode makes, so converted videos can be sent unchanged; the profile picks the size, frame rate and bitrate (720p for slower uploads)
+  - Just in time by default: the sender re-encodes each video as it plays, which costs CPU while streaming but no disk or extra memory
+  - Ahead of time with `--prepare <folder>`: every video is converted into the folder first (same format the just-in-time conversion makes), and the converted copies are sent unchanged, so nothing has to re-encode while live
+  - The profile picks the size, frame rate and bitrate (720p for slower uploads); a folder prepared on a strong PC can stream from a small VPS
+  - `prepareFolder` in the config file too; it must not hold the video folder or sit inside it
 - [ ] Hardware encoding when available
 - [x] Cache converted files
   - Existing outputs are left as they are, so a run picks up where the last one stopped

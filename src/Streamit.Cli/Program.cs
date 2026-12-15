@@ -28,7 +28,7 @@ var folderArgument = new Argument<string?>("folder")
 
 var configOption = new Option<string?>("--config")
 {
-    Description = "JSON file with folder, destination, port, bitrate, resolution, fps and logFolder. Options given here win over it",
+    Description = "JSON file with folder, destination, port, bitrate, resolution, fps, prepareFolder and logFolder. Options given here win over it",
 };
 
 var portOption = new Option<int?>("--port")
@@ -49,13 +49,13 @@ var twitchKeyOption = new Option<string?>("--twitch-key")
 
 var bitrateOption = new Option<int?>("--bitrate")
 {
-    Description = "Video bitrate in kbit/s. Re-encodes the video live; leave out to copy the files unchanged",
+    Description = "Video bitrate in kbit/s. Default: 6000",
     CustomParser = WholeNumber("--bitrate"),
 };
 
 var resolutionOption = new Option<VideoSize?>("--resolution")
 {
-    Description = "Output size when re-encoding, like 1920x1080. Videos are scaled to fit, with black bars if their shape differs. Needs --bitrate",
+    Description = "Output size, like 1920x1080. Videos are scaled to fit, with black bars if their shape differs. Default: 1920x1080",
     CustomParser = result =>
     {
         if (VideoSize.TryParse(result.Tokens.Single().Value, out var size))
@@ -68,8 +68,13 @@ var resolutionOption = new Option<VideoSize?>("--resolution")
 
 var fpsOption = new Option<int?>("--fps")
 {
-    Description = "Output frames per second when re-encoding, like 30 or 60. Needs --bitrate",
+    Description = "Output frames per second, like 30 or 60. Default: 30",
     CustomParser = WholeNumber("--fps"),
+};
+
+var prepareOption = new Option<string?>("--prepare")
+{
+    Description = "Folder to convert every video into ahead of time, skipping ones already converted, and then stream instead of the originals. Without it, videos are converted just in time as they play",
 };
 
 var logFolderOption = new Option<string?>("--log-folder")
@@ -87,6 +92,7 @@ var rootCommand = new RootCommand("Streams a folder of videos as one continuous 
     bitrateOption,
     resolutionOption,
     fpsOption,
+    prepareOption,
     logFolderOption,
 };
 
@@ -94,6 +100,7 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
 {
     var configPath = parseResult.GetValue(configOption);
     StreamConfig config;
+    ConversionProfile profile;
     LivestreamDestination destination;
     try
     {
@@ -104,9 +111,20 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
             Bitrate = parseResult.GetValue(bitrateOption),
             Resolution = parseResult.GetValue(resolutionOption),
             Fps = parseResult.GetValue(fpsOption),
+            PrepareFolder = parseResult.GetValue(prepareOption),
             LogFolder = parseResult.GetValue(logFolderOption),
         };
         config = configPath is null ? commandLine : commandLine.Over(StreamConfig.Load(configPath));
+
+        // The stream's format videos are converted into, with these values where the options and
+        // config file left it out. Filled in before the check, so a size or frame rate alone is fine.
+        config = config with
+        {
+            Bitrate = config.Bitrate ?? 6000,
+            Resolution = config.Resolution ?? new VideoSize(1920, 1080),
+            Fps = config.Fps ?? 30,
+        };
+        profile = new(config.Resolution!.Value, config.Fps!.Value, config.Bitrate!.Value);
 
         if (config.GetProblem() is { } problem)
             throw new InvalidDataException(problem);
@@ -124,7 +142,6 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
     }
 
     var folder = Path.GetFullPath(config.Folder!);
-    var settings = config.ToSettings();
     var logFolder = Path.GetFullPath(config.LogFolder ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
         "streamit", "logs"));
@@ -142,29 +159,57 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
             retainedFileCountLimit: 14)
         .CreateLogger();
 
+    void WriteEntry(LogEntry entry) => log.Write(entry.Severity switch
+    {
+        LogSeverity.Error => LogEventLevel.Error,
+        LogSeverity.Warning => LogEventLevel.Warning,
+        _ => LogEventLevel.Information,
+    }, entry.Template, entry.Values);
+
     // Everything but the stream key, which the destination leaves out.
     if (configPath is not null)
         log.Information("Config file: {Config}", Path.GetFullPath(configPath));
-    log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
-    if (settings.VideoBitrateKbps is { } kbps)
-        log.Information("Video: re-encoded at {BitrateKbps} kbit/s, {Size}, {FrameRate}", kbps,
-            settings.Resolution?.ToString() ?? "first video's size",
-            settings.FrameRate is { } fps ? $"{fps} fps" : "first video's frame rate");
-    else
-        log.Information("Video: copied unchanged");
     log.Information("Log files: {LogFolder}", logFolder);
+
+    LivestreamSettings settings;
+    if (config.PrepareFolder is not { } prepareFolder)
+    {
+        // Converted just in time: the sender re-encodes each video as it plays, which costs CPU while streaming.
+        settings = config.ToSettings();
+        log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
+        log.Information("Video: converted just in time at {BitrateKbps} kbit/s, {Size}, {FrameRate}",
+            profile.BitrateKbps, profile.Resolution.ToString(), $"{profile.FrameRate} fps");
+    }
+    else
+    {
+        var prepared = Path.GetFullPath(prepareFolder);
+        log.Information("Converting videos in {Folder} into {Prepared}", folder, prepared);
+        int converted;
+        try
+        {
+            converted = await VideoConvert.PrepareAsync(folder, prepared, profile, WriteEntry, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            log.Information("Stopped.");
+            return 0;
+        }
+        if (converted is 0)
+            log.Information("Every video was converted already.");
+        else
+            log.Information("Converted {Count} videos.", converted);
+
+        folder = prepared;
+        settings = new LivestreamSettings(); // Converted videos are already in the stream's format, so they are sent unchanged
+        log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
+    }
 
     var livestream = new Livestream
     {
         Source = new FolderSource(folder),
         Destination = destination,
         Settings = settings,
-        Log = entry => log.Write(entry.Severity switch
-        {
-            LogSeverity.Error => LogEventLevel.Error,
-            LogSeverity.Warning => LogEventLevel.Warning,
-            _ => LogEventLevel.Information,
-        }, entry.Template, entry.Values),
+        Log = WriteEntry,
     };
 
     try
