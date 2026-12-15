@@ -29,12 +29,21 @@ public partial class LiveViewModel : ViewModelBase
     private bool _grabbing;
     private string? _measuredVideo;
     private TimeSpan? _duration;
+    private int _ticks;
+    private string? _markedVideo;
+
+    /// <summary>What is on air and how far in is refreshed this often; the numbers and preview once a second.</summary>
+    private static readonly TimeSpan TickEvery = TimeSpan.FromMilliseconds(250);
+    private const int TicksPerSecond = 4;
 
     public LiveViewModel()
     {
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _timer = new DispatcherTimer { Interval = TickEvery };
         _timer.Tick += async (_, _) => await UpdateAsync();
     }
+
+    /// <summary>The queue's own video for a path the stream plays, which may be a converted copy.</summary>
+    public Func<string, string> OriginalOf { get; set; } = path => path;
 
     /// <summary>The user asked to stop the stream.</summary>
     public event EventHandler? StopRequested;
@@ -94,9 +103,6 @@ public partial class LiveViewModel : ViewModelBase
     [ObservableProperty]
     private string _ram = "—";
 
-    [ObservableProperty]
-    private string _machineLoad = "—";
-
     /// <summary>The queue as it is now, with the video on air and the next one marked.</summary>
     public ObservableCollection<VideoItemViewModel> Queue { get; } = [];
 
@@ -140,7 +146,13 @@ public partial class LiveViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void Skip() => _livestream?.Skip();
+    private async Task Skip()
+    {
+        _livestream?.Skip();
+        // The next video is on air within moments; show it without waiting for the next tick.
+        await Task.Delay(100);
+        await UpdateAsync(everything: false);
+    }
 
     [RelayCommand]
     private void Stop() => StopRequested?.Invoke(this, EventArgs.Empty);
@@ -199,8 +211,10 @@ public partial class LiveViewModel : ViewModelBase
         if (current < 0 || index < 0 || current == index)
             return;
 
+        // The queue shows the playlist as it is, so it moves the same row; the others stay as they are.
         playlist.Move(path, index);
-        RefreshQueue();
+        Queue.Move(current, index);
+        MarkOnAirAndNext(_livestream?.NowPlaying?.Video);
     }
 
     /// <summary>Whether anything is queued, which the empty-state hint follows.</summary>
@@ -231,65 +245,23 @@ public partial class LiveViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasQueue));
     }
 
-    /// <summary>Once a second: the numbers coming out, what is on air, and a fresh preview frame.</summary>
-    private async Task UpdateAsync()
+    /// <summary>
+    /// Four times a second: what is on air and how far in. Once a second also the numbers coming out
+    /// and a fresh preview frame.
+    /// </summary>
+    private async Task UpdateAsync() => await UpdateAsync(everything: _ticks++ % TicksPerSecond == 0);
+
+    private async Task UpdateAsync(bool everything)
     {
         try
         {
             if (_livestream is not { } livestream)
                 return;
 
-            var stats = livestream.GetStatistics();
-            Bitrate = stats.BitrateKbps is { } bitrate ? $"{bitrate:0} kbit/s" : "—";
-            FrameRate = stats.FrameRate is { } fps ? $"{fps:0.#} fps" : "—";
-            DroppedFrames = stats.DroppedFrames is { } dropped ? $"{dropped}" : "—";
-            Resolution = stats.Resolution is { } size ? size.ToString() : "—";
-            Cpu = stats.CpuPercent is { } cpu ? $"{cpu:0.#} %" : "—";
-            Ram = stats.RamBytes is { } ram ? FormatBytes(ram) : "—";
-            MachineLoad = stats.Load is { } load ? $"{load:0.00}" : "—";
-            Health = stats.BitrateKbps switch
-            {
-                null => "Connecting",
-                0 => "No data",
-                _ => "Good",
-            };
-            Uptime = FormatTime(DateTime.Now - _startedAt);
+            if (everything)
+                UpdateNumbers(livestream);
 
-            // The last minute of bitrate, for the sparkline. Reports of "no numbers yet" are skipped.
-            if (stats.BitrateKbps is { } kbps)
-            {
-                _bitrateSamples.Add(kbps);
-                while (_bitrateSamples.Count > BitrateHistoryLength)
-                    _bitrateSamples.RemoveAt(0);
-                BitrateHistory = [.. _bitrateSamples];
-            }
-
-            var onAir = livestream.NowPlaying;
-            NowPlaying = onAir is { } playing ? Path.GetFileName(playing.Video) : null;
-            if (onAir?.Video is { } video && video != _measuredVideo)
-            {
-                _measuredVideo = video;
-                _duration = null;
-                _duration = await Livestream.GetDurationAsync(video, CancellationToken.None);
-            }
-            Position = onAir is { } air
-                ? _duration is { } length ? $"{FormatTime(air.Position)} / {FormatTime(length)}" : FormatTime(air.Position)
-                : "";
-            Progress = onAir is { } at && _duration is { TotalSeconds: > 0 } total ? Math.Clamp(at.Position / total, 0, 1) : 0;
-            MarkOnAirAndNext(onAir?.Video);
-
-            if (onAir is { } current
-                && (current.Video != _grabbedVideo || current.Position - _grabbedPosition >= GrabEvery))
-            {
-                _grabbedVideo = current.Video;
-                _grabbedPosition = current.Position;
-                await GrabPreviewAsync(current.Video, current.Position);
-            }
-            else if (onAir is null)
-            {
-                _grabbedVideo = null;
-                _grabbedPosition = TimeSpan.Zero;
-            }
+            await UpdateOnAirAsync(livestream, everything);
         }
         catch (Exception)
         {
@@ -297,10 +269,82 @@ public partial class LiveViewModel : ViewModelBase
         }
     }
 
+    private void UpdateNumbers(Livestream livestream)
+    {
+        var stats = livestream.GetStatistics();
+        Bitrate = stats.BitrateKbps is { } bitrate ? $"{bitrate:0} kbit/s" : "—";
+        FrameRate = stats.FrameRate is { } fps ? $"{fps:0.#} fps" : "—";
+        DroppedFrames = stats.DroppedFrames is { } dropped ? $"{dropped}" : "—";
+        Resolution = stats.Resolution is { } size ? size.ToString() : "—";
+        Cpu = stats.CpuPercent is { } cpu ? $"{cpu:0.#} %" : "—";
+        Ram = stats.RamBytes is { } ram ? FormatBytes(ram) : "—";
+        Health = stats.BitrateKbps switch
+        {
+            null => "Connecting",
+            0 => "No data",
+            _ => "Good",
+        };
+        Uptime = FormatTime(DateTime.Now - _startedAt);
+
+        // The last minute of bitrate, for the sparkline. Reports of "no numbers yet" are skipped.
+        if (stats.BitrateKbps is { } kbps)
+        {
+            _bitrateSamples.Add(kbps);
+            while (_bitrateSamples.Count > BitrateHistoryLength)
+                _bitrateSamples.RemoveAt(0);
+            BitrateHistory = [.. _bitrateSamples];
+        }
+    }
+
+    private async Task UpdateOnAirAsync(Livestream livestream, bool everything)
+    {
+        var onAir = livestream.NowPlaying;
+        if (onAir is { } now)
+            PlayHistory.Record(OriginalOf(now.Video), now.Position);
+        NowPlaying = onAir is { } playing ? VideoNames.Of(playing.Video) : null;
+        if (onAir?.Video is { } video && video != _measuredVideo)
+        {
+            _measuredVideo = video;
+            _duration = null;
+            _duration = VideoNames.DurationOf(video) ?? await Livestream.GetDurationAsync(video, CancellationToken.None);
+        }
+        Position = onAir is { } air
+            ? _duration is { } length ? $"{FormatTime(air.Position)} / {FormatTime(length)}" : FormatTime(air.Position)
+            : "";
+        Progress = onAir is { } at && _duration is { TotalSeconds: > 0 } total ? Math.Clamp(at.Position / total, 0, 1) : 0;
+        if (everything || onAir?.Video != _markedVideo)
+        {
+            _markedVideo = onAir?.Video;
+            MarkOnAirAndNext(onAir?.Video);
+        }
+
+        if (!everything)
+            return;
+
+        // A video streamed from YouTube has no file to grab a frame from; its row shows its picture.
+        if (onAir is { } current && !Engine.YouTube.YtDlp.IsWebAddress(current.Video)
+            && (current.Video != _grabbedVideo || current.Position - _grabbedPosition >= GrabEvery))
+        {
+            _grabbedVideo = current.Video;
+            _grabbedPosition = current.Position;
+            await GrabPreviewAsync(current.Video, current.Position);
+        }
+        else if (onAir is { } streamed && Engine.YouTube.YtDlp.IsWebAddress(streamed.Video) && streamed.Video != _grabbedVideo)
+        {
+            _grabbedVideo = streamed.Video;
+            Preview = await Thumbnails.GetFileAsync(streamed.Video, CancellationToken.None) is { } picture ? new Bitmap(picture) : null;
+        }
+        else if (onAir is null)
+        {
+            _grabbedVideo = null;
+            _grabbedPosition = TimeSpan.Zero;
+        }
+    }
+
     private void MarkOnAirAndNext(string? onAir)
     {
         var next = _playlist is { } playlist ? playlist.GetNextVideoAsync(onAir).GetAwaiter().GetResult() : null;
-        NextUp = onAir is null ? null : Path.GetFileName(next ?? _playlist?.Videos.FirstOrDefault());
+        NextUp = onAir is null || (next ?? _playlist?.Videos.FirstOrDefault()) is not { } upNext ? null : VideoNames.Of(upNext);
         foreach (var item in Queue)
         {
             item.IsOnAir = item.Path == onAir;
@@ -327,7 +371,7 @@ public partial class LiveViewModel : ViewModelBase
     }
 
     /// <summary>A length of time as 1:02:03, or 2:03 under an hour, with days in front past one: 1 d 02:03:04.</summary>
-    private static string FormatTime(TimeSpan time) => time switch
+    internal static string FormatTime(TimeSpan time) => time switch
     {
         { Days: > 0 } => $@"{time.Days} d {time:hh\:mm\:ss}",
         { Hours: > 0 } => time.ToString(@"h\:mm\:ss"),

@@ -149,7 +149,7 @@
                     </Border>
 
                     <Border Classes="tile">
-                        <Grid ColumnDefinitions="*,*,*">
+                        <Grid ColumnDefinitions="*,*">
                             <StackPanel Spacing="2">
                                 <TextBlock Classes="label" Text="CPU" />
                                 <TextBlock Text="{Binding Cpu, Mode=OneWay}" FontWeight="SemiBold" />
@@ -157,10 +157,6 @@
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock Classes="label" Text="RAM" />
                                 <TextBlock Text="{Binding Ram, Mode=OneWay}" FontWeight="SemiBold" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Spacing="2">
-                                <TextBlock Classes="label" Text="Machine load" />
-                                <TextBlock Text="{Binding MachineLoad, Mode=OneWay}" FontWeight="SemiBold" />
                             </StackPanel>
                         </Grid>
                     </Border>

@@ -101,6 +101,12 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    /// <summary>The project's home on GitHub, opened from the rail.</summary>
+    private static readonly Uri GitHub = new("https://github.com/AlmightyLks/streamit");
+
+    private async void OpenGitHub(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        await Launcher.LaunchUriAsync(GitHub);
+
     private void ShowFromTray()
     {
         Show();

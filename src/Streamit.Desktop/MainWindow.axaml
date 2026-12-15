@@ -15,17 +15,38 @@
         <!-- The rail: two pages, always reachable -->
         <Border Grid.RowSpan="2" Width="60" Background="{StaticResource SurfaceBrush}">
             <StackPanel Margin="0,18" Spacing="10">
-                <RadioButton Classes="rail" GroupName="page" ToolTip.Tip="Setup"
+                <RadioButton Classes="rail" GroupName="page"
                              IsChecked="{Binding SetupPage, Mode=TwoWay}">
-                    <PathIcon Data="M4,6.75 L20,6.75 L20,9.25 L4,9.25 Z M13,4.25 A3,3 0 1 0 13,10.25 A3,3 0 1 0 13,4.25 Z M4,12.75 L20,12.75 L20,15.25 L4,15.25 Z M8,10.25 A3,3 0 1 0 8,16.25 A3,3 0 1 0 8,10.25 Z M4,18.75 L20,18.75 L20,21.25 L4,21.25 Z M15,16.25 A3,3 0 1 0 15,22.25 A3,3 0 1 0 15,16.25 Z" />
+                    <StackPanel Spacing="3">
+                        <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" />
+                        <TextBlock Text="Queue" />
+                    </StackPanel>
                 </RadioButton>
-                <RadioButton Classes="rail" GroupName="page" ToolTip.Tip="Live"
+                <RadioButton Classes="rail" GroupName="page"
                              IsChecked="{Binding LivePage, Mode=TwoWay}"
                              IsEnabled="{Binding IsLive}">
-                    <PathIcon Data="F0 M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,5 A7,7 0 1 0 12,19 A7,7 0 1 0 12,5 Z M12,8.5 A3.5,3.5 0 1 0 12,15.5 A3.5,3.5 0 1 0 12,8.5 Z" />
+                    <StackPanel Spacing="3">
+                        <PathIcon Data="F0 M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,5 A7,7 0 1 0 12,19 A7,7 0 1 0 12,5 Z M12,8.5 A3.5,3.5 0 1 0 12,15.5 A3.5,3.5 0 1 0 12,8.5 Z" />
+                        <TextBlock Text="Live" />
+                    </StackPanel>
                 </RadioButton>
             </StackPanel>
         </Border>
+
+        <!-- Who made it, quietly at the foot of the rail on every page, with a way to the code. -->
+        <StackPanel Grid.RowSpan="2" Width="60" VerticalAlignment="Bottom" Margin="0,0,0,14" Spacing="10">
+            <LayoutTransformControl HorizontalAlignment="Center" Classes="credit">
+                <LayoutTransformControl.LayoutTransform>
+                    <RotateTransform Angle="-90" />
+                </LayoutTransformControl.LayoutTransform>
+                <TextBlock Text="by AlmightyLks" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+            </LayoutTransformControl>
+            <Button Classes="credit" HorizontalAlignment="Center" Padding="8" Background="Transparent"
+                    ToolTip.Tip="Streamit on GitHub" Click="OpenGitHub">
+                <PathIcon Width="18" Height="18" Foreground="{StaticResource TextPrimaryBrush}"
+                          Data="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+            </Button>
+        </StackPanel>
 
         <!-- The pages -->
         <Panel Grid.Column="1">
@@ -44,7 +65,6 @@
                     <TextBlock Text="{Binding Live.Health}" VerticalAlignment="Center" />
                     <TextBlock Classes="secondary" Text="{Binding Live.Bitrate}" VerticalAlignment="Center" />
                     <TextBlock Classes="secondary" Text="{Binding Live.Cpu, StringFormat='CPU {0}'}" VerticalAlignment="Center" />
-                    <TextBlock Classes="secondary" Text="{Binding Live.MachineLoad, StringFormat='Load {0}'}" VerticalAlignment="Center" />
                     <TextBlock Classes="secondary" Text="{Binding Live.Uptime}" VerticalAlignment="Center" />
                 </StackPanel>
             </Panel>

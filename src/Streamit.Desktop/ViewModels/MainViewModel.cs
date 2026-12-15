@@ -42,6 +42,8 @@ public partial class MainViewModel : ViewModelBase
         };
         Setup.VideoExcluded += (_, video) => Live.RemoveFromQueue(video);
         Live.ExcludeRequested += (_, video) => Setup.ExcludeVideo(video);
+        Live.OriginalOf = Setup.OriginalOf;
+        PlayHistory.Changed += Setup.ShowHistory;
 
         _ = DetectEncoderAsync();
     }
@@ -125,11 +127,12 @@ public partial class MainViewModel : ViewModelBase
                 Destination = destination,
                 Settings = request.Settings,
                 Log = WriteEntry,
+                YtDlp = request.YtDlp,
             };
 
             Live.Attach(livestream, request.Playlist, Name(request.Destination), request.Destination is StreamDestination.Twitch);
             _streamCancellation = new CancellationTokenSource();
-            _streamTask = livestream.StartAsync(_streamCancellation.Token);
+            _streamTask = livestream.StartAsync(request.Resume, _streamCancellation.Token);
             _streamingCopies = request.Converted;
             IsLive = true;
             CurrentPage = Page.Live;
@@ -166,6 +169,8 @@ public partial class MainViewModel : ViewModelBase
         _streamCancellation = null;
         _streamTask = null;
         Live.Detach();
+        PlayHistory.Save();
+        Setup.ShowHistory();
         IsLive = false;
         CurrentPage = Page.Setup;
         _log.Information("Stopped.");
