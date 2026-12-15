@@ -6,6 +6,7 @@ using Serilog.Events;
 using Streamit.Engine;
 using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
+using Streamit.Engine.YouTube;
 
 const string YouTubeKeyVariable = "STREAMIT_YOUTUBE_KEY";
 const string TwitchKeyVariable = "STREAMIT_TWITCH_KEY";
@@ -31,9 +32,32 @@ var excludeOption = new Option<string[]>("--exclude")
     Description = "A video inside the folders to leave out of the stream. Give it once per video",
 };
 
+var youTubeOption = new Option<string[]>("--youtube")
+{
+    Description = "A YouTube channel, playlist or video link to stream, after the folders. Give it once per link. New videos on it are found while streaming. Needs yt-dlp",
+};
+
+var youTubeModeOption = new Option<YouTubeMode?>("--youtube-mode")
+{
+    Description = $"download: each YouTube video is downloaded once and played from disk (default). stream: videos play straight from YouTube and nothing is stored, which suits channels of more than {YouTubeListing.StreamAboveCount} videos or {YouTubeListing.StreamAboveLength.TotalHours:0} hours",
+    CustomParser = result =>
+    {
+        if (Enum.TryParse<YouTubeMode>(result.Tokens.Single().Value, ignoreCase: true, out var mode))
+            return mode;
+
+        result.AddError("--youtube-mode must be download or stream.");
+        return null;
+    },
+};
+
+var ytDlpOption = new Option<string?>("--yt-dlp")
+{
+    Description = "The yt-dlp program to read YouTube with. Default: yt-dlp on the PATH",
+};
+
 var configOption = new Option<string?>("--config")
 {
-    Description = "JSON file with folder, folders, exclude, destination, port, bitrate, resolution, fps, prepareFolder and logFolder. Options given here win over it",
+    Description = "JSON file with folder, folders, exclude, youTube, youTubeMode, ytDlp, destination, port, bitrate, resolution, fps, prepareFolder and logFolder. Options given here win over it",
 };
 
 var portOption = new Option<int?>("--port")
@@ -87,10 +111,13 @@ var logFolderOption = new Option<string?>("--log-folder")
     Description = "Where to write log files, one per day; the newest 14 are kept",
 };
 
-var rootCommand = new RootCommand("Streams a folder of videos as one continuous livestream")
+var rootCommand = new RootCommand("Streams folders of videos, and YouTube channels and playlists, as one continuous livestream")
 {
     folderArgument,
     excludeOption,
+    youTubeOption,
+    youTubeModeOption,
+    ytDlpOption,
     configOption,
     portOption,
     youTubeKeyOption,
@@ -108,12 +135,16 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
     StreamConfig config;
     ConversionProfile profile;
     LivestreamDestination destination;
+    YtDlp? ytDlp = null;
     try
     {
         var commandLine = new StreamConfig
         {
             Folders = parseResult.GetValue(folderArgument) is { Length: > 0 } folders ? [.. folders.Select(Path.GetFullPath)] : null,
             Exclude = parseResult.GetValue(excludeOption) is { Length: > 0 } excluded ? [.. excluded.Select(Path.GetFullPath)] : null,
+            YouTube = parseResult.GetValue(youTubeOption) is { Length: > 0 } links ? links : null,
+            YouTubeMode = parseResult.GetValue(youTubeModeOption),
+            YtDlp = parseResult.GetValue(ytDlpOption) is { } given ? Path.GetFullPath(given) : null,
             Port = parseResult.GetValue(portOption),
             Bitrate = parseResult.GetValue(bitrateOption),
             Resolution = parseResult.GetValue(resolutionOption),
@@ -136,6 +167,11 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         if (config.GetProblem() is { } problem)
             throw new InvalidDataException(problem);
 
+        if (config.YouTube is { Length: > 0 })
+            ytDlp = YtDlp.Find(config.YtDlp) ?? throw new InvalidDataException(config.YtDlp is null
+                ? "YouTube links need yt-dlp: install it, or give its path with --yt-dlp."
+                : $"yt-dlp is not at {config.YtDlp}.");
+
         // Keys given as options win over the environment. The variables are read here, not as
         // default values, so --help never prints a key.
         destination = config.CreateDestination(
@@ -148,10 +184,11 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         return 1;
     }
 
-    var sources = config.CreateSources();
-    var logFolder = Path.GetFullPath(config.LogFolder ?? Path.Combine(
+    List<FolderSource> sources = [.. config.CreateSources()];
+    var dataFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
-        "streamit", "logs"));
+        "streamit");
+    var logFolder = Path.GetFullPath(config.LogFolder ?? Path.Combine(dataFolder, "logs"));
     using var log = new LoggerConfiguration()
         .WriteTo.Console(
             outputTemplate: "{Timestamp:HH:mm:ss} {Level:u3} {Message:lj}{NewLine}",
@@ -178,6 +215,9 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         log.Information("Config file: {Config}", Path.GetFullPath(configPath));
     log.Information("Log files: {LogFolder}", logFolder);
 
+    List<YouTubeDownloader> downloaders = [];
+    List<YouTubeSource> youTubeSources = [];
+
     try
     {
         // The GPU's encoder when the machine has one; the CPU's x264 is always there as the fallback.
@@ -188,14 +228,64 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         foreach (var source in sources)
             log.Information("Folder: {Folder}, leaving out {Excluded} videos", source.Path, source.Excluded.Count);
 
+        // YouTube links play after the folders: downloaded ones from a folder of their own, filled in
+        // the background and played like any folder; streamed ones straight from YouTube.
+        var firstDownload = new TaskCompletionSource();
+        foreach (var link in config.YouTube ?? [])
+        {
+            if (config.YouTubeMode is YouTubeMode.Stream)
+            {
+                var streamedSource = new YouTubeSource(ytDlp!, link);
+                var listing = await streamedSource.RefreshAsync(cancellationToken);
+                log.Information("YouTube: {Title}, {Count} videos, streamed straight from YouTube", listing.Title, listing.Videos.Count);
+                streamedSource.Changed += () => log.Information("{Title} changed; new videos join the stream", listing.Title);
+                streamedSource.StartWatching();
+                youTubeSources.Add(streamedSource);
+                continue;
+            }
+
+            var folder = YouTubeDownloader.FolderFor(Path.Combine(dataFolder, "youtube"), link);
+            Directory.CreateDirectory(folder);
+            var downloader = new YouTubeDownloader(ytDlp!, link, folder);
+            downloader.Listed += listing =>
+            {
+                log.Information("YouTube: {Title}, {Count} videos, {Missing} still to download into {Folder}",
+                    listing.Title, listing.Videos.Count, downloader.Missing, folder);
+                if (downloader.Missing > 0 && listing.StreamingAdvice(new DriveInfo(folder).AvailableFreeSpace) is { } advice)
+                    log.Warning("{Advice} Consider --youtube-mode stream, which plays straight from YouTube and stores nothing.", advice);
+            };
+            downloader.Downloaded += file =>
+            {
+                log.Information("Downloaded {Video}", Path.GetFileName(file));
+                firstDownload.TrySetResult();
+            };
+            downloader.Failed += reason => log.Warning("YouTube: {Reason}", reason);
+            downloader.Start();
+            downloaders.Add(downloader);
+            sources.Add(new FolderSource(folder));
+        }
+
+        // With nothing on disk yet, the stream would find no videos and stop; it waits for the first download instead.
+        if (downloaders.Count > 0 && youTubeSources.Count is 0)
+        {
+            var any = false;
+            foreach (var source in sources)
+                any |= await source.GetVideosAsync(cancellationToken).AnyAsync(cancellationToken);
+            if (!any)
+            {
+                log.Information("Waiting for the first YouTube video to download…");
+                await firstDownload.Task.WaitAsync(cancellationToken);
+            }
+        }
+
         LivestreamSettings settings;
-        IReadOnlyList<FolderSource> streamed;
+        List<LivestreamSource> streamed;
         if (config.PrepareFolder is not { } prepareFolder)
         {
             // Converted just in time: the sender re-encodes each video as it plays, which costs CPU or GPU while streaming.
             settings = config.ToSettings();
             settings.Encoder = encoder;
-            streamed = sources;
+            streamed = [.. sources];
             foreach (var source in sources)
                 Watch(source, null);
             log.Information("Video: converted just in time at {BitrateKbps} kbit/s, {Size}, {FrameRate}",
@@ -220,8 +310,10 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
             }
 
             settings = new LivestreamSettings(); // Converted videos are already in the stream's format, so they are sent unchanged
-            streamed = preparedSources;
+            streamed = [.. preparedSources];
         }
+
+        streamed.AddRange(youTubeSources);
 
         log.Information("Streaming to {Destination}", destination.ToString());
         using var several = new MultiSource(streamed);
@@ -231,6 +323,7 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
             Destination = destination,
             Settings = settings,
             Log = WriteEntry,
+            YtDlp = ytDlp,
         };
 
         try
@@ -278,6 +371,13 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         // Redacted as a whole: a failure to start ffmpeg can name its arguments, the stream key among them.
         log.Fatal("Streamit stopped unexpectedly: {Error}", destination.Redact(e.ToString()));
         return 1;
+    }
+    finally
+    {
+        foreach (var downloader in downloaders)
+            downloader.Dispose();
+        foreach (var youTubeSource in youTubeSources)
+            youTubeSource.Dispose();
     }
 
     return 0;

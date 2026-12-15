@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
+using Streamit.Engine.YouTube;
 
 namespace Streamit.Engine;
 
@@ -26,6 +27,20 @@ public sealed record StreamConfig
 
     /// <summary>Videos inside the folders to leave out of the stream.</summary>
     public string[]? Exclude { get; init; }
+
+    /// <summary>YouTube channels, playlists or videos to stream, played after the folders.</summary>
+    public string[]? YouTube { get; init; }
+
+    /// <summary>Whether YouTube videos are downloaded first or streamed straight from YouTube. Default: download.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<YouTubeMode>))]
+    public YouTubeMode? YouTubeMode { get; init; }
+
+    /// <summary>The yt-dlp program YouTube is read with; one on the PATH when not given.</summary>
+    public string? YtDlp { get; init; }
+
+    /// <summary>Whether any folder or YouTube link is given, which together say what to stream.</summary>
+    [JsonIgnore]
+    private bool HasSources => AllFolders.Count > 0 || YouTube is { Length: > 0 };
 
     /// <summary>Every folder to stream, in play order: <see cref="Folder"/>, then <see cref="Folders"/>.</summary>
     [JsonIgnore]
@@ -73,6 +88,7 @@ public sealed record StreamConfig
             Folder = Resolve(config.Folder),
             Folders = config.Folders?.Select(Resolve).OfType<string>().ToArray(),
             Exclude = config.Exclude?.Select(Resolve).OfType<string>().ToArray(),
+            YtDlp = config.YtDlp is { } ytDlp && ytDlp.IndexOfAny(['/', '\\']) >= 0 ? Resolve(ytDlp) : config.YtDlp,
             LogFolder = Resolve(config.LogFolder),
             PrepareFolder = Resolve(config.PrepareFolder),
         };
@@ -83,11 +99,14 @@ public sealed record StreamConfig
     /// <summary>
     /// These values, with <paramref name="fallback"/>'s wherever one is missing.
     /// </summary>
-    /// <remarks>Folders count as one value: any given here replace all of the fallback's.</remarks>
+    /// <remarks>Folders and YouTube links count as one value: any given here replace all of the fallback's.</remarks>
     public StreamConfig Over(StreamConfig fallback) => new()
     {
-        Folder = AllFolders.Count > 0 ? Folder : fallback.Folder,
-        Folders = AllFolders.Count > 0 ? Folders : fallback.Folders,
+        Folder = HasSources ? Folder : fallback.Folder,
+        Folders = HasSources ? Folders : fallback.Folders,
+        YouTube = HasSources ? YouTube : fallback.YouTube,
+        YouTubeMode = YouTubeMode ?? fallback.YouTubeMode,
+        YtDlp = YtDlp ?? fallback.YtDlp,
         Exclude = Exclude ?? fallback.Exclude,
         Destination = Destination ?? fallback.Destination,
         Port = Port ?? fallback.Port,
@@ -103,7 +122,12 @@ public sealed record StreamConfig
     /// </summary>
     public string? GetProblem() => this switch
     {
-        { AllFolders.Count: 0 } => "Give a folder of videos, as an argument or as \"folder\" in the config file.",
+        { HasSources: false } => "Give a folder of videos or a YouTube link, as an argument or as \"folder\" or \"youTube\" in the config file.",
+        { YouTube: { } links } when links.FirstOrDefault(link => !Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) is { } bad =>
+            $"{bad} is not a web link; give YouTube channels, playlists and videos as their https:// links.",
+        { YouTubeMode: { } mode } when !Enum.IsDefined(mode) => "The YouTube mode must be download or stream.",
+        { PrepareFolder: not null, YouTubeMode: Streamit.Engine.YouTube.YouTubeMode.Stream, YouTube.Length: > 0 } =>
+            "Videos streamed straight from YouTube can't be converted ahead; download them instead, or leave out the prepare folder.",
         { Destination: { } platform } when !Enum.IsDefined(platform) => "The destination must be local, youtube or twitch.",
         { Port: < 1 or > 65535 } => "The port must be from 1 to 65535.",
         { Bitrate: <= 0 } => "The bitrate must be greater than 0.",
