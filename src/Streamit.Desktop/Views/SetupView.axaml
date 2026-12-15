@@ -6,7 +6,7 @@
              x:DataType="vm:SetupViewModel">
 
     <ScrollViewer>
-        <StackPanel Margin="48,40" Spacing="26" MaxWidth="780" HorizontalAlignment="Center">
+        <StackPanel x:Name="PageContent" Margin="48,40" Spacing="26" MaxWidth="780" HorizontalAlignment="Center">
 
             <TextBlock Classes="h1" Text="Set up your stream" />
 

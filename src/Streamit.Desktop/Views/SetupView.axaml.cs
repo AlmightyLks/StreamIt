@@ -22,6 +22,16 @@ public partial class SetupView : UserControl
         PlaylistList.AddHandler(PointerPressedEvent, StartDrag);
         PlaylistList.AddHandler(DragDrop.DragOverEvent, PlaylistDragOver);
         PlaylistList.AddHandler(DragDrop.DropEvent, PlaylistDrop);
+
+        // A dropdown asks to bring its selected item into view, and the request bubbles out of the
+        // dropdown into the page, which chases it and scrolls the page while the dropdown stays
+        // where it was — leaving it floating away from the combo box. A request whose target isn't
+        // really inside the page, as a dropdown's item isn't, is dropped before it gets that far.
+        PageContent.AddHandler(Control.RequestBringIntoViewEvent, (_, args) =>
+        {
+            if (args.TargetObject is { } target && !PageContent.IsVisualAncestorOf(target))
+                args.Handled = true;
+        });
     }
 
     private SetupViewModel Model => (SetupViewModel)DataContext!;
