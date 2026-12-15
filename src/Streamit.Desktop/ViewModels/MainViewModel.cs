@@ -14,9 +14,7 @@ namespace Streamit.Desktop.ViewModels;
 /// </summary>
 public partial class MainViewModel : ViewModelBase
 {
-    private static readonly string LogFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
-        "streamit", "logs");
+    private static readonly string LogFolder = DiskUsage.LogsFolder;
 
     private readonly Keychain _keychain = new();
     private readonly ILogger _log;
@@ -30,6 +28,7 @@ public partial class MainViewModel : ViewModelBase
 
         Setup = new SetupViewModel(_keychain, settings);
         Setup.GoLiveRequested += (_, request) => _ = GoLiveAsync(request);
+        Setup.CanClearPrepared = () => !IsLive;
         Live.StopRequested += (_, _) => _ = StopAsync();
 
         _ = DetectEncoderAsync();

@@ -74,6 +74,13 @@
                     </StackPanel>
                     <ProgressBar IsVisible="{Binding Converting}" Minimum="0" Maximum="100"
                                  Value="{Binding ConversionProgress}" Height="4" CornerRadius="2" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding StorageText}">
+                        <TextBlock Classes="secondary" Text="{Binding StorageText}" VerticalAlignment="Center" />
+                        <Button Classes="quiet" Content="Clear prepared videos"
+                                Command="{Binding ClearPreparedCommand}"
+                                IsVisible="{Binding HasPreparedVideos}" IsEnabled="{Binding !IsBusy}" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

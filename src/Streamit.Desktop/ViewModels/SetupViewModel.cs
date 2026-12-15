@@ -72,6 +72,8 @@ public partial class SetupViewModel : ViewModelBase
 
         // The empty-state hint follows the list.
         Videos.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasVideos));
+
+        _ = RefreshStorageAsync();
     }
 
     /// <summary>The last saved setup, restored so the app opens ready to go live again.</summary>
@@ -298,6 +300,52 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty]
     private string? _keychainProblem;
 
+    /// <summary>What Streamit's own folders take on disk, like "Prepared videos: 1.2 GB · Logs: 34 MB".</summary>
+    [ObservableProperty]
+    private string? _storageText;
+
+    /// <summary>Whether there are converted-ahead videos to clear.</summary>
+    [ObservableProperty]
+    private bool _hasPreparedVideos;
+
+    /// <summary>Whether clearing the prepared videos is safe right now; while a stream runs it isn't.</summary>
+    public Func<bool>? CanClearPrepared { get; set; }
+
+    /// <summary>Remembers how much room Streamit's own folders take.</summary>
+    [RelayCommand]
+    private async Task RefreshStorageAsync()
+    {
+        try
+        {
+            var (prepared, logs) = await DiskUsage.MeasureAsync();
+            HasPreparedVideos = prepared > 0;
+            StorageText = $"Prepared videos: {DiskUsage.Format(prepared)} · Logs: {DiskUsage.Format(logs)}";
+        }
+        catch (Exception)
+        {
+            StorageText = null;
+        }
+    }
+
+    /// <summary>Deletes the converted-ahead videos, which are remade when they are needed again.</summary>
+    [RelayCommand]
+    private async Task ClearPreparedAsync()
+    {
+        if (IsBusy || CanClearPrepared?.Invoke() is false)
+            return;
+
+        try
+        {
+            DiskUsage.ClearPrepared();
+        }
+        catch (Exception e)
+        {
+            Status = $"Could not clear the prepared videos: {e.Message}";
+        }
+
+        await RefreshStorageAsync();
+    }
+
     /// <summary>The videos to play, in order.</summary>
     public ObservableCollection<VideoItemViewModel> Videos { get; } = [];
 
@@ -430,6 +478,7 @@ public partial class SetupViewModel : ViewModelBase
         {
             IsBusy = false;
             ConversionProgress = -1;
+            _ = RefreshStorageAsync();
         }
     }
 
@@ -480,10 +529,8 @@ public partial class SetupViewModel : ViewModelBase
         return converted;
     }
 
-    /// <summary>Videos are converted into the user's data folder, where they survive restarts.</summary>
-    private static string PrepareFolder() => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
-        "streamit", "prepared");
+    /// <summary>Videos are converted into Streamit's data folder, where they survive restarts.</summary>
+    private static string PrepareFolder() => DiskUsage.PreparedFolder;
 
     /// <summary>Where one video's converted copy goes inside the prepare folder. Videos outside the
     /// folder, dropped in by hand, are converted under their own name.</summary>
