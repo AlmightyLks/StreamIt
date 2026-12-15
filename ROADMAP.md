@@ -66,7 +66,10 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Ahead of time with `--prepare <folder>`: every video is converted into the folder first (same format the just-in-time conversion makes), and the converted copies are sent unchanged, so nothing has to re-encode while live
   - The profile picks the size, frame rate and bitrate (720p for slower uploads); a folder prepared on a strong PC can stream from a small VPS
   - `prepareFolder` in the config file too; it must not hold the video folder or sit inside it
-- [ ] Hardware encoding when available
+- [x] Hardware encoding when available
+  - At start-up, each hardware encoder is tried on a short test encode, and the first that works is used for both the just-in-time re-encode and `--prepare`: NVIDIA NVENC, Intel Quick Sync, VAAPI, AMD AMF, Apple VideoToolbox
+  - A GPU whose driver doesn't work counts as missing, and the CPU's x264 is always there as the fallback
+  - Every encoder makes the same kind of stream: H.264 at a constant bitrate with a keyframe every 2 seconds, as Twitch and YouTube ask for
 - [x] Cache converted files
   - Existing outputs are left as they are, so a run picks up where the last one stopped
   - A conversion writes to a `.part` file and moves it into place, so an interrupted run can't leave a broken file cached

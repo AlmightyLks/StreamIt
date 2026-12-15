@@ -19,4 +19,10 @@ public class LivestreamSettings
     /// When null, the stream takes the first video's frame rate.
     /// </summary>
     public int? FrameRate { get; set; }
+
+    /// <summary>
+    /// Which encoder re-encodes the video: the CPU's x264 by default, or the GPU's when one is
+    /// set. Used only while <see cref="VideoBitrateKbps"/> is set.
+    /// </summary>
+    public VideoEncoder Encoder { get; set; } = VideoEncoder.Software;
 }

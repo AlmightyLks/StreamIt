@@ -156,46 +156,13 @@ public class Livestream
 
     internal IEnumerable<string> GetVideoArguments() => Settings.VideoBitrateKbps is { } kbps
         ? [
-            .. GetEncodeArguments(kbps),            // Re-encode as H.264 at a constant bitrate
-            .. GetFilterArguments(Settings.Resolution, Settings.FrameRate), // Fixed size and frame rate, if set
+            .. Settings.Encoder.GetGlobalArguments(),   // The GPU device, when the encoder needs one
+            .. Settings.Encoder.GetEncodeArguments(kbps), // Re-encode as H.264 at a constant bitrate
+            .. Settings.Encoder.GetFilterArguments(Settings.Resolution, Settings.FrameRate), // Fixed size and frame rate, if set
         ]
         : [
             "-c:v", "copy",                                 // Pass video through unchanged
         ];
-
-    /// <summary>
-    /// Encodes H.264 at a constant bitrate with a keyframe every 2 seconds, as Twitch and YouTube ask for.
-    /// The same arguments convert videos ahead of time, so a converted video looks like a re-encoded stream.
-    /// </summary>
-    internal static IEnumerable<string> GetEncodeArguments(int kbps) =>
-    [
-        "-c:v", "libx264",                              // Re-encode as H.264
-        "-preset", "veryfast",                          // Trade a little quality for low CPU use
-        "-pix_fmt", "yuv420p",                          // Colour format every player supports
-        "-b:v", $"{kbps}k",                             // Target bitrate
-        "-minrate", $"{kbps}k",                         // Never go below it
-        "-maxrate", $"{kbps}k",                         // Never go above it
-        "-bufsize", $"{kbps}k",                         // Rate-control window of 1 second, so the rate stays steady
-        "-x264-params", "nal-hrd=cbr:force-cfr=1",      // True constant bitrate, padding calm scenes, as Twitch and YouTube ask
-        "-force_key_frames", "expr:gte(t,n_forced*2)",  // Keyframe every 2 seconds, as YouTube asks
-    ];
-
-    internal static IEnumerable<string> GetFilterArguments(VideoSize? resolution, int? frameRate)
-    {
-        string[] filters =
-        [
-            .. resolution is { Width: var w, Height: var h }
-                ? [
-                    $"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2", // Fit inside, keeping the shape
-                    $"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",     // Centre it, with black bars around
-                    "setsar=1",                             // Square pixels
-                ]
-                : Array.Empty<string>(),
-            .. frameRate is { } fps ? [$"fps={fps}"] : Array.Empty<string>(), // Drop or repeat frames to match
-        ];
-
-        return filters.Length == 0 ? [] : ["-vf", string.Join(',', filters)];
-    }
 
     /// <summary>
     /// The time of the last video keyframe at or before <paramref name="position"/>; the start when there is none.

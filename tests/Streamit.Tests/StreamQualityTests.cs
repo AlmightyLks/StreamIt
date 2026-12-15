@@ -25,6 +25,9 @@ public sealed class StreamQualityTests : IDisposable
 
     private static bool _hasFfmpeg;
 
+    // Whatever encoder this machine has, so the hardware ones are checked where they exist.
+    private static VideoEncoder _encoder = VideoEncoder.Software;
+
     private readonly TempFolder _folder = new();
     private string Output => _folder.PathTo("out.ts");
 
@@ -34,6 +37,7 @@ public sealed class StreamQualityTests : IDisposable
     public static async Task CreateClips(TestContext context)
     {
         var ct = context.CancellationToken;
+        _encoder = await VideoEncoder.DetectAsync(ct);
         bool[] created = await Task.WhenAll(
             TestVideos.TryCreateAsync(Clips.PathTo("a.mp4"), 1.5, ct, pattern: "testsrc2"),
             TestVideos.TryCreateAsync(Clips.PathTo("b.mp4"), 1.5, ct, pattern: "testsrc"),
@@ -216,14 +220,20 @@ public sealed class StreamQualityTests : IDisposable
     /// <summary>
     /// The engine's log goes to the test output, to explain any failure.
     /// </summary>
-    private Livestream NewLivestream(string folder, LivestreamSettings settings, double readRate) => new()
+    private Livestream NewLivestream(string folder, LivestreamSettings settings, double readRate)
     {
-        Source = new FolderSource(folder),
-        Destination = new FileDestination(Output),
-        Settings = settings,
-        Log = entry => TestContext.WriteLine(entry.ToString()),
-        ReadRate = readRate,
-    };
+        settings.Encoder = _encoder;
+        TestContext.WriteLine($"Encoding video with {_encoder}");
+
+        return new()
+        {
+            Source = new FolderSource(folder),
+            Destination = new FileDestination(Output),
+            Settings = settings,
+            Log = entry => TestContext.WriteLine(entry.ToString()),
+            ReadRate = readRate,
+        };
+    }
 
     private static void ShouldBeContinuous(double[] timestamps, string stream)
     {

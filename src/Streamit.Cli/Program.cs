@@ -171,49 +171,47 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         log.Information("Config file: {Config}", Path.GetFullPath(configPath));
     log.Information("Log files: {LogFolder}", logFolder);
 
-    LivestreamSettings settings;
-    if (config.PrepareFolder is not { } prepareFolder)
-    {
-        // Converted just in time: the sender re-encodes each video as it plays, which costs CPU while streaming.
-        settings = config.ToSettings();
-        log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
-        log.Information("Video: converted just in time at {BitrateKbps} kbit/s, {Size}, {FrameRate}",
-            profile.BitrateKbps, profile.Resolution.ToString(), $"{profile.FrameRate} fps");
-    }
-    else
-    {
-        var prepared = Path.GetFullPath(prepareFolder);
-        log.Information("Converting videos in {Folder} into {Prepared}", folder, prepared);
-        int converted;
-        try
-        {
-            converted = await VideoConvert.PrepareAsync(folder, prepared, profile, WriteEntry, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            log.Information("Stopped.");
-            return 0;
-        }
-        if (converted is 0)
-            log.Information("Every video was converted already.");
-        else
-            log.Information("Converted {Count} videos.", converted);
-
-        folder = prepared;
-        settings = new LivestreamSettings(); // Converted videos are already in the stream's format, so they are sent unchanged
-        log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
-    }
-
-    var livestream = new Livestream
-    {
-        Source = new FolderSource(folder),
-        Destination = destination,
-        Settings = settings,
-        Log = WriteEntry,
-    };
-
     try
     {
+        // The GPU's encoder when the machine has one; the CPU's x264 is always there as the fallback.
+        var encoder = await VideoEncoder.DetectAsync(cancellationToken);
+        log.Information("Encoding video with {Encoder}", encoder);
+
+        LivestreamSettings settings;
+        if (config.PrepareFolder is not { } prepareFolder)
+        {
+            // Converted just in time: the sender re-encodes each video as it plays, which costs CPU or GPU while streaming.
+            profile = profile with { Encoder = encoder };
+            settings = config.ToSettings();
+            settings.Encoder = encoder;
+            log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
+            log.Information("Video: converted just in time at {BitrateKbps} kbit/s, {Size}, {FrameRate}",
+                profile.BitrateKbps, profile.Resolution.ToString(), $"{profile.FrameRate} fps");
+        }
+        else
+        {
+            var prepared = Path.GetFullPath(prepareFolder);
+            log.Information("Converting videos in {Folder} into {Prepared}", folder, prepared);
+            profile = profile with { Encoder = encoder };
+            var converted = await VideoConvert.PrepareAsync(folder, prepared, profile, WriteEntry, cancellationToken);
+            if (converted is 0)
+                log.Information("Every video was converted already.");
+            else
+                log.Information("Converted {Count} videos.", converted);
+
+            folder = prepared;
+            settings = new LivestreamSettings(); // Converted videos are already in the stream's format, so they are sent unchanged
+            log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
+        }
+
+        var livestream = new Livestream
+        {
+            Source = new FolderSource(folder),
+            Destination = destination,
+            Settings = settings,
+            Log = WriteEntry,
+        };
+
         await livestream.StartAsync(cancellationToken);
     }
     catch (OperationCanceledException)

@@ -33,9 +33,10 @@ public static class VideoConvert
                 "-hide_banner",                                 // Skip the version banner
                 "-loglevel", "error",                           // Only log errors
                 "-y",                                           // Overwrite a partial conversion left over from an earlier run
+                .. profile.Encoder.GetGlobalArguments(),        // The GPU device, when the encoder needs one
                 "-i", input,                                    // The video to convert
-                .. Livestream.GetEncodeArguments(profile.BitrateKbps), // H.264 at a constant bitrate, a keyframe every 2 seconds
-                .. Livestream.GetFilterArguments(profile.Resolution, profile.FrameRate), // One size and frame rate for every video
+                .. profile.Encoder.GetEncodeArguments(profile.BitrateKbps), // H.264 at a constant bitrate, a keyframe every 2 seconds
+                .. profile.Encoder.GetFilterArguments(profile.Resolution, profile.FrameRate), // One size and frame rate for every video
                 "-c:a", "aac",                                  // AAC audio
                 "-b:a", $"{AudioBitrateKbps}k",                 // At one bitrate
                 "-f", "mp4",                                    // The .part name hides the format, so say it

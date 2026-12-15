@@ -22,9 +22,33 @@ public sealed class LivestreamTests
             .ShouldBe([
                 "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
                 "-b:v", "2500k", "-minrate", "2500k", "-maxrate", "2500k", "-bufsize", "2500k",
-                "-x264-params", "nal-hrd=cbr:force-cfr=1",
                 "-force_key_frames", "expr:gte(t,n_forced*2)",
+                "-x264-params", "nal-hrd=cbr:force-cfr=1",
             ]);
+    }
+
+    [TestMethod]
+    public void GetVideoArguments_HardwareEncoder_UsesIt()
+    {
+        var livestream = CreateLivestream(2500);
+        livestream.Settings.Encoder = new VideoEncoder("h264_nvenc");
+
+        livestream.GetVideoArguments().ShouldContain("h264_nvenc");
+    }
+
+    [TestMethod]
+    public void GetVideoArguments_Vaapi_UploadsFramesToTheGpu()
+    {
+        var livestream = CreateLivestream(2500);
+        livestream.Settings.Encoder = new VideoEncoder("h264_vaapi");
+
+        livestream.GetVideoArguments().ShouldBe([
+            "-init_hw_device", "vaapi=va:/dev/dri/renderD128", "-filter_hw_device", "va",
+            "-c:v", "h264_vaapi", "-rc_mode", "CBR",
+            "-b:v", "2500k", "-minrate", "2500k", "-maxrate", "2500k", "-bufsize", "2500k",
+            "-force_key_frames", "expr:gte(t,n_forced*2)",
+            "-vf", "format=nv12,hwupload",
+        ]);
     }
 
     [TestMethod]
