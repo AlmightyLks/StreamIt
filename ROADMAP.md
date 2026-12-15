@@ -109,7 +109,6 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - `--youtube-key` or `STREAMIT_YOUTUBE_KEY`, `--twitch-key` or `STREAMIT_TWITCH_KEY`
   - An option wins over the environment; a key for both platforms stops with an error instead of guessing
   - Variables are read when streaming starts, not as default values, so `--help` never prints a key
-- [ ] Stream key from an owner-only file
 - [ ] `init`, `prepare`, `run`, `status`, `skip`, `stop`, `service install`
 - [ ] `status`, `skip` and `stop` talk to the running stream over a local Unix socket
 - [x] Read a JSON input file as an alternative to command-line arguments (`--config streamit.json`)
@@ -128,11 +127,9 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 - [ ] Setup view: platform, stream key, drag and drop, playlist with conversion progress, quality, shuffle, Go live
 - [ ] Live view: preview image, now playing and next, connection health, Skip, Stop
-- [ ] Go live as soon as one video is ready
 - [ ] Playlist editing while live: add videos, remove queued ones and move them around
   - Only in the desktop app; the CLI keeps streaming a folder
 - [ ] Stream key in the system keychain
-- [ ] Sleep prevention and resume after reboot
 - [ ] Reminder to mark Twitch streams as reruns
 
 **Done when:** a first-time user goes live without help.
