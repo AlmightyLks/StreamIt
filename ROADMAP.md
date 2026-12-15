@@ -86,10 +86,9 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - A wrong stream key is retried too: it looks the same as a temporary outage on the platform's side
 - [x] Observability of stream quality, read live while streaming
   - Packets dropped, bitrate, frame rate and resolution of what is actually sent
-  - CPU and RAM use of Streamit and its `ffmpeg` processes, and how much of the machine they take (current load)
+  - CPU and RAM use of Streamit and its `ffmpeg` processes
   - Read from `ffmpeg`'s progress output and the system, so the numbers are what leaves the machine, not the settings
   - Resolution is the set output size when converting, or the first video's own probed size when sending unchanged
-  - Machine load is read from `/proc/loadavg` on Linux; the rest works anywhere
   - Exposed as `Livestream.GetStatistics()`, for the CLI's `status` (Milestone 3) and the desktop app's live view (Milestone 4)
 - [x] Proper logging with Serilog
   - Log events with levels and named values (`Video`, `Offset`, `Delay` …), instead of plain console lines
@@ -135,7 +134,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - "Convert ahead of time" turns the whole playlist into the stream's format first, with each video's progress shown, into the user's data folder
 - [x] Live view: preview image, now playing and next, connection health, Skip, Stop
   - The preview is a frame of the video on air, grabbed every couple of seconds
-  - The numbers come from the engine's statistics: bitrate, frame rate, dropped frames, resolution, CPU, RAM, machine load
+  - The numbers come from the engine's statistics: bitrate, frame rate, dropped frames, resolution, CPU, RAM
 - [x] Saved sources: folders added once and kept between runs, each ticked on or off
   - Removing a video excludes it from its source, also in later runs; the excluded videos can be searched and included again
   - The playlist can be searched, and new videos in a source join it by themselves, while live too
@@ -166,8 +165,14 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 ## Milestone 6: More sources
 
-- [ ] YouTube source: a whole channel or a playlist
-  - Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), which lists a channel's or playlist's videos and downloads them
+- [x] YouTube source: a whole channel, a playlist or a single video
+  - Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), which lists a channel's or playlist's videos, downloads them and finds their stream links; yt-dlp uses Node or Bun, when one is on the PATH, to read YouTube's player
+  - Two modes, picked per source:
+    - Download: each video is downloaded once, then plays from disk. Videos join the stream as they finish downloading, and a download is only moved into place once it is complete
+    - Stream: each video plays straight from YouTube and nothing is stored. Its links are fetched just before it plays, and they are read in 10 MB requests, because YouTube slows one long request to about real time
+  - Streaming is suggested above 50 videos or 10 hours, or when the download (about 1.5 GB per hour) would fill most of the free disk
+  - A channel plays oldest first and a playlist in its own order; live and upcoming streams are left out. New videos are found every 30 minutes
+  - CLI: `--youtube`, `--youtube-mode download|stream` and `--yt-dlp`. Desktop: an Add YouTube window that shows the video count, total length and download size, and a Test YouTube speed button that reads the first minute of up to 3 streamed videos
 - [ ] OneDrive source
 - [ ] What happens when a source runs out, as a setting:
   - Loop: start the source again from the top, as now
