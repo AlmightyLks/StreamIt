@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Streamit.Desktop.ViewModels"
         xmlns:views="using:Streamit.Desktop.Views"
+        xmlns:conv="using:Streamit.Desktop.Converters"
         x:Class="Streamit.Desktop.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="Streamit"
@@ -9,10 +10,45 @@
         MinWidth="880" MinHeight="640"
         Background="{StaticResource BackdropBrush}">
 
-    <Grid>
-        <views:SetupView DataContext="{Binding Setup}"
-                         IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsSetup}" />
-        <views:LiveView DataContext="{Binding Live}"
-                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsLive}" />
+    <Grid RowDefinitions="*,Auto" ColumnDefinitions="Auto,*">
+
+        <!-- The rail: two pages, always reachable -->
+        <Border Grid.RowSpan="2" Width="60" Background="{StaticResource SurfaceBrush}">
+            <StackPanel Margin="0,18" Spacing="10">
+                <RadioButton Classes="rail" GroupName="page" ToolTip.Tip="Setup"
+                             IsChecked="{Binding SetupPage, Mode=TwoWay}">
+                    <PathIcon Data="M4,6.75 L20,6.75 L20,9.25 L4,9.25 Z M13,4.25 A3,3 0 1 0 13,10.25 A3,3 0 1 0 13,4.25 Z M4,12.75 L20,12.75 L20,15.25 L4,15.25 Z M8,10.25 A3,3 0 1 0 8,16.25 A3,3 0 1 0 8,10.25 Z M4,18.75 L20,18.75 L20,21.25 L4,21.25 Z M15,16.25 A3,3 0 1 0 15,22.25 A3,3 0 1 0 15,16.25 Z" />
+                </RadioButton>
+                <RadioButton Classes="rail" GroupName="page" ToolTip.Tip="Live"
+                             IsChecked="{Binding LivePage, Mode=TwoWay}"
+                             IsEnabled="{Binding IsLive}">
+                    <PathIcon Data="F0 M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,5 A7,7 0 1 0 12,19 A7,7 0 1 0 12,5 Z M12,8.5 A3.5,3.5 0 1 0 12,15.5 A3.5,3.5 0 1 0 12,8.5 Z" />
+                </RadioButton>
+            </StackPanel>
+        </Border>
+
+        <!-- The pages -->
+        <Panel Grid.Column="1">
+            <views:SetupView DataContext="{Binding Setup}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).SetupPage}" />
+            <views:LiveView DataContext="{Binding Live}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).LivePage}" />
+        </Panel>
+
+        <!-- The status strip, under every page -->
+        <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource SurfaceBrush}" Height="42" Padding="20,0">
+            <Panel>
+                <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center"
+                            IsVisible="{Binding IsLive}">
+                    <Ellipse Width="9" Height="9" VerticalAlignment="Center"
+                             Fill="{Binding Live.Health, Converter={x:Static conv:HealthToBrushConverter.Instance}}" />
+                    <TextBlock Text="{Binding Live.Health}" VerticalAlignment="Center" />
+                    <TextBlock Classes="secondary" Text="{Binding Live.Bitrate}" VerticalAlignment="Center" />
+                    <TextBlock Classes="secondary" Text="{Binding Live.Cpu, StringFormat='CPU {0}'}" VerticalAlignment="Center" />
+                    <TextBlock Classes="secondary" Text="{Binding Live.MachineLoad, StringFormat='Load {0}'}" VerticalAlignment="Center" />
+                    <TextBlock Classes="secondary" Text="{Binding Live.Uptime}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Classes="secondary" Text="Not streaming" VerticalAlignment="Center"
+                           IsVisible="{Binding !IsLive}" />
+            </Panel>
+        </Border>
     </Grid>
 </Window>

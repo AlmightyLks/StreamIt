@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Streamit.Desktop.ViewModels"
              xmlns:conv="using:Streamit.Desktop.Converters"
+             xmlns:controls="using:Streamit.Desktop.Views.Controls"
              x:Class="Streamit.Desktop.Views.LiveView"
              x:DataType="vm:LiveViewModel">
 
@@ -37,10 +38,11 @@
                         <TextBlock Classes="h2" Text="Queue" VerticalAlignment="Center" />
                         <Button Grid.Column="1" Classes="quiet" Content="Add videos…" Click="AddVideos" />
                     </Grid>
-                    <ListBox Classes="playlist" ItemsSource="{Binding Queue}" MaxHeight="300">
+                    <ListBox x:Name="QueueList" Classes="playlist" ItemsSource="{Binding Queue}" MaxHeight="300"
+                             IsVisible="{Binding HasQueue}">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:VideoItemViewModel">
-                                <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+                                <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
                                     <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis"
                                                FontWeight="{Binding IsOnAir, Converter={x:Static conv:BoolToWeightConverter.Instance}}" />
@@ -58,6 +60,8 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    <TextBlock Classes="secondary" Text="Nothing queued. Add videos, or drop them here."
+                               HorizontalAlignment="Center" IsVisible="{Binding !HasQueue}" />
                     <StackPanel Orientation="Horizontal">
                         <Button Classes="quiet" Content="Shuffle what is left"
                                 Command="{Binding ShuffleCommand}" />
@@ -85,22 +89,31 @@
             </StackPanel>
 
             <Border Classes="card">
-                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="18" RowSpacing="14">
-                    <TextBlock Classes="secondary" Text="Bitrate" />
-                    <TextBlock Grid.Column="1" Text="{Binding Bitrate, Mode=OneWay}" />
-                    <TextBlock Grid.Row="1" Classes="secondary" Text="Frame rate" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FrameRate, Mode=OneWay}" />
-                    <TextBlock Grid.Row="2" Classes="secondary" Text="Dropped frames" />
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DroppedFrames, Mode=OneWay}" />
-                    <TextBlock Grid.Row="3" Classes="secondary" Text="Resolution" />
-                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Resolution, Mode=OneWay}" />
-                    <TextBlock Grid.Row="4" Classes="secondary" Text="CPU" />
-                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Cpu, Mode=OneWay}" />
-                    <TextBlock Grid.Row="5" Classes="secondary" Text="RAM" />
-                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Ram, Mode=OneWay}" />
-                    <TextBlock Grid.Row="6" Classes="secondary" Text="Machine load" />
-                    <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding MachineLoad, Mode=OneWay}" />
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="18" RowSpacing="14">
+                    <TextBlock Classes="secondary" Text="Uptime" />
+                    <TextBlock Grid.Column="1" Text="{Binding Uptime, Mode=OneWay}" />
+                    <TextBlock Grid.Row="1" Classes="secondary" Text="Bitrate" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Bitrate, Mode=OneWay}" />
+                    <TextBlock Grid.Row="2" Classes="secondary" Text="Frame rate" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding FrameRate, Mode=OneWay}" />
+                    <TextBlock Grid.Row="3" Classes="secondary" Text="Dropped frames" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding DroppedFrames, Mode=OneWay}" />
+                    <TextBlock Grid.Row="4" Classes="secondary" Text="Resolution" />
+                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Resolution, Mode=OneWay}" />
+                    <TextBlock Grid.Row="5" Classes="secondary" Text="CPU" />
+                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Cpu, Mode=OneWay}" />
+                    <TextBlock Grid.Row="6" Classes="secondary" Text="RAM" />
+                    <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding Ram, Mode=OneWay}" />
+                    <TextBlock Grid.Row="7" Classes="secondary" Text="Machine load" />
+                    <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding MachineLoad, Mode=OneWay}" />
                 </Grid>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="secondary" Text="Bitrate, last minute" />
+                    <controls:Sparkline Values="{Binding BitrateHistory}" Height="52" />
+                </StackPanel>
             </Border>
 
             <StackPanel Spacing="12">

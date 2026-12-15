@@ -17,9 +17,13 @@ public partial class LiveViewModel : ViewModelBase
 {
     private static readonly TimeSpan GrabEvery = TimeSpan.FromSeconds(2);
 
+    private const int BitrateHistoryLength = 60;
+
     private Livestream? _livestream;
     private Playlist? _playlist;
     private readonly DispatcherTimer _timer;
+    private readonly List<double> _bitrateSamples = [];
+    private DateTime _startedAt;
     private string? _grabbedVideo;
     private TimeSpan _grabbedPosition;
     private bool _grabbing;
@@ -42,6 +46,14 @@ public partial class LiveViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _health = "Starting";
+
+    /// <summary>How long the stream has been running, in hours and minutes.</summary>
+    [ObservableProperty]
+    private string _uptime = "0:00:00";
+
+    /// <summary>The bitrate of the last minute, for the sparkline.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<double> _bitrateHistory = [];
 
     [ObservableProperty]
     private string? _nowPlaying;
@@ -92,6 +104,10 @@ public partial class LiveViewModel : ViewModelBase
         DestinationName = destinationName;
         IsTwitch = isTwitch;
         Health = "Starting";
+        Uptime = "0:00:00";
+        _bitrateSamples.Clear();
+        BitrateHistory = [];
+        _startedAt = DateTime.Now;
         RefreshQueue();
         _timer.Start();
     }
@@ -106,6 +122,8 @@ public partial class LiveViewModel : ViewModelBase
         NowPlaying = null;
         NextUp = null;
         Position = "";
+        _bitrateSamples.Clear();
+        BitrateHistory = [];
         RefreshQueue();
     }
 
@@ -166,6 +184,32 @@ public partial class LiveViewModel : ViewModelBase
         RefreshQueue();
     }
 
+    /// <summary>Puts a video at a position in the queue, as drag and drop asks.</summary>
+    public void MoveTo(string path, int index)
+    {
+        if (_playlist is not { } playlist)
+            return;
+
+        var queue = playlist.Videos;
+        var current = -1;
+        for (var i = 0; i < queue.Count; i++)
+            if (queue[i] == path)
+            {
+                current = i;
+                break;
+            }
+
+        // Dropping on itself, or one step down onto its own gap, changes nothing.
+        if (current < 0 || current == index || current + 1 == index)
+            return;
+
+        playlist.Move(path, index);
+        RefreshQueue();
+    }
+
+    /// <summary>Whether anything is queued, which the empty-state hint follows.</summary>
+    public bool HasQueue => Queue.Count > 0;
+
     /// <summary>Refreshes the queue from the playlist, keeping what's on air and next marked.</summary>
     public void RefreshQueue()
     {
@@ -178,6 +222,8 @@ public partial class LiveViewModel : ViewModelBase
             var item = new VideoItemViewModel(video) { IsOnAir = video == onAir, IsNext = video == next && onAir is not null };
             Queue.Add(item);
         }
+
+        OnPropertyChanged(nameof(HasQueue));
     }
 
     /// <summary>Once a second: the numbers coming out, what is on air, and a fresh preview frame.</summary>
@@ -202,6 +248,16 @@ public partial class LiveViewModel : ViewModelBase
                 0 => "No data",
                 _ => "Good",
             };
+            Uptime = (DateTime.Now - _startedAt).ToString(@"hh\:mm\:ss");
+
+            // The last minute of bitrate, for the sparkline. Reports of "no numbers yet" are skipped.
+            if (stats.BitrateKbps is { } kbps)
+            {
+                _bitrateSamples.Add(kbps);
+                while (_bitrateSamples.Count > BitrateHistoryLength)
+                    _bitrateSamples.RemoveAt(0);
+                BitrateHistory = [.. _bitrateSamples];
+            }
 
             var onAir = livestream.NowPlaying;
             NowPlaying = onAir is { } playing ? Path.GetFileName(playing.Video) : null;

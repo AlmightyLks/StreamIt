@@ -23,12 +23,12 @@ public partial class MainViewModel : ViewModelBase
     private CancellationTokenSource? _streamCancellation;
     private Task? _streamTask;
 
-    public MainViewModel()
+    public MainViewModel(AppSettings? settings = null)
     {
         Directory.CreateDirectory(LogFolder);
         _log = CreateLog();
 
-        Setup = new SetupViewModel(_keychain);
+        Setup = new SetupViewModel(_keychain, settings);
         Setup.GoLiveRequested += (_, request) => _ = GoLiveAsync(request);
         Live.StopRequested += (_, _) => _ = StopAsync();
 
@@ -40,10 +40,39 @@ public partial class MainViewModel : ViewModelBase
     public LiveViewModel Live { get; } = new();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsSetup))]
     private bool _isLive;
 
-    public bool IsSetup => !IsLive;
+    /// <summary>Which page the rail shows: the setup view or the live view.</summary>
+    public enum Page
+    {
+        Setup,
+        Live,
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SetupPage))]
+    [NotifyPropertyChangedFor(nameof(LivePage))]
+    private Page _currentPage = Page.Setup;
+
+    public bool SetupPage
+    {
+        get => CurrentPage is Page.Setup;
+        set
+        {
+            if (value)
+                CurrentPage = Page.Setup;
+        }
+    }
+
+    public bool LivePage
+    {
+        get => CurrentPage is Page.Live;
+        set
+        {
+            if (value)
+                CurrentPage = Page.Live;
+        }
+    }
 
     /// <summary>Which GPU or CPU encoder the machine has, detected once at start-up.</summary>
     private async Task DetectEncoderAsync()
@@ -62,6 +91,9 @@ public partial class MainViewModel : ViewModelBase
 
     private async Task GoLiveAsync(GoLiveRequest request)
     {
+        if (IsLive)
+            return;
+
         try
         {
             LivestreamDestination destination = request.Destination switch
@@ -83,6 +115,7 @@ public partial class MainViewModel : ViewModelBase
             _streamCancellation = new CancellationTokenSource();
             _streamTask = livestream.StartAsync(_streamCancellation.Token);
             IsLive = true;
+            CurrentPage = Page.Live;
             _log.Information("Streaming {Videos} videos to {Destination}", request.Playlist.Count, destination.ToString());
         }
         catch (Exception e)
@@ -93,7 +126,8 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
-    private async Task StopAsync()
+    /// <summary>Stops the stream and goes back to the setup view.</summary>
+    public async Task StopAsync()
     {
         if (_streamCancellation is { } cancellation)
         {
@@ -116,6 +150,7 @@ public partial class MainViewModel : ViewModelBase
         _streamTask = null;
         Live.Detach();
         IsLive = false;
+        CurrentPage = Page.Setup;
         _log.Information("Stopped.");
     }
 

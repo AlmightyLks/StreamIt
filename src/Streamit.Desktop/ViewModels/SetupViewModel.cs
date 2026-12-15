@@ -41,11 +41,55 @@ public partial class SetupViewModel : ViewModelBase
     private CancellationTokenSource? _savingKey;
     private CancellationTokenSource? _converting;
 
-    public SetupViewModel(Keychain keychain)
+    public SetupViewModel(Keychain keychain, AppSettings? settings = null)
     {
         _keychain = keychain;
         KeychainProblem = keychain.Problem;
+        Apply(settings);
+
+        // The empty-state hint follows the list.
+        Videos.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasVideos));
     }
+
+    /// <summary>The last saved setup, restored so the app opens ready to go live again.</summary>
+    private void Apply(AppSettings? settings)
+    {
+        if (settings is null)
+            return;
+
+        if (settings.Destination is { } destination && Enum.TryParse(destination, out StreamDestination parsed))
+            Destination = parsed;
+        if (settings.QualityIndex is { } index && (uint)index < (uint)QualityPreset.All.Count)
+            Quality = QualityPreset.All[index];
+        Shuffle = settings.Shuffle ?? Shuffle;
+        ConvertAhead = settings.ConvertAhead ?? ConvertAhead;
+        if (settings.Folder is { } folder && Directory.Exists(folder))
+            _ = SetFolderAsync(folder);
+    }
+
+    /// <summary>What to save so the next run starts from this setup.</summary>
+    public AppSettings Capture()
+    {
+        var quality = 0;
+        for (var i = 0; i < QualityPreset.All.Count; i++)
+            if (QualityPreset.All[i] == Quality)
+            {
+                quality = i;
+                break;
+            }
+
+        return new AppSettings
+        {
+            Destination = Destination.ToString(),
+            Folder = Folder.Length is 0 ? null : Folder,
+            QualityIndex = quality,
+            Shuffle = Shuffle,
+            ConvertAhead = ConvertAhead,
+        };
+    }
+
+    /// <summary>Whether any videos are queued, which the empty-state hint follows.</summary>
+    public bool HasVideos => Videos.Count > 0;
 
     /// <summary>Everything needed to start the stream, raised once the setup is ready.</summary>
     public event EventHandler<GoLiveRequest>? GoLiveRequested;
