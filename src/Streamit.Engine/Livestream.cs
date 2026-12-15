@@ -13,7 +13,7 @@ public class Livestream
     public required LivestreamSource Source { get; set; }
     public required LivestreamDestination Destination { get; set; }
     public required LivestreamSettings Settings { get; set; }
-    public Action<string>? Log { get; set; }
+    public Action<LogEntry>? Log { get; set; }
 
     /// <summary>
     /// How fast to send, as a multiple of real time. Only tests change it, to run quicker.
@@ -57,8 +57,11 @@ public class Livestream
             var delay = TimeSpan.FromTicks(Math.Min(
                 FirstRetryDelay.Ticks * (1L << Math.Min(failuresInARow - 1, 30)),
                 MaxRetryDelay.Ticks));
-            var from = resume is null ? "" : $", resuming {resume.Video} at {resume.Position:hh\\:mm\\:ss\\.ff}";
-            Write($"{failure}. Restarting in {delay.TotalSeconds:0.###} s{from}.");
+            if (resume is null)
+                Warn("{Failure}. Restarting in {Delay:0.###} s.", failure, delay.TotalSeconds);
+            else
+                Warn("{Failure}. Restarting in {Delay:0.###} s, resuming {Video} at {Position:hh\\:mm\\:ss\\.ff}.",
+                    failure, delay.TotalSeconds, resume.Video, resume.Position);
 
             await Task.Delay(delay, cancellationToken);
         }
@@ -112,7 +115,7 @@ public class Livestream
                 ])
                 .WithStandardInputPipe(PipeSource.Create(async (input, ct) => hasVideos = await FeedAsync(input, session, ct)))
                 .WithStandardOutputPipe(PipeTarget.ToDelegate(session.OnProgress))
-                .WithStandardErrorPipe(PipeTarget.ToDelegate(line => Write($"Sender: {line}")))
+                .WithStandardErrorPipe(PipeTarget.ToDelegate(line => Warn("Sender: {Line}", line)))
                 .WithValidation(CommandResultValidation.None)
                 .ExecuteAsync(sessionCts.Token);
 
@@ -135,7 +138,15 @@ public class Livestream
         }
     }
 
-    private void Write(string message) => Log?.Invoke(Destination.Redact(message));
+    private void Info(string template, params object?[] values) => Write(LogSeverity.Information, template, values);
+
+    private void Warn(string template, params object?[] values) => Write(LogSeverity.Warning, template, values);
+
+    private void Error(string template, params object?[] values) => Write(LogSeverity.Error, template, values);
+
+    // Every value is redacted, so the stream key can't reach any log.
+    private void Write(LogSeverity severity, string template, object?[] values) => Log?.Invoke(new LogEntry(severity, template,
+        [.. values.Select(value => value is string text ? Destination.Redact(text) : value)]));
 
     internal IEnumerable<string> GetVideoArguments() => Settings.VideoBitrateKbps is { } kbps
         ? [
@@ -306,7 +317,7 @@ public class Livestream
 
                 if (await GetTimelineAsync(video, ct) is not { } timeline)
                 {
-                    Write($"Skipping {video}: could not read its duration.");
+                    Warn("Skipping {Video}: could not read its duration.", video);
                     continue;
                 }
 
@@ -341,7 +352,7 @@ public class Livestream
 
             if (resume is not null)
             {
-                Write($"{resume.Video} is gone; starting from the first video.");
+                Warn("{Video} is gone; starting from the first video.", resume.Video);
                 resume = null;
                 continue;
             }
@@ -349,7 +360,7 @@ public class Livestream
             // Skipping the end of the last video leaves this pass empty; the next one starts from the first.
             if (!playedAny && !passedResume)
             {
-                Write("No playable videos found.");
+                Error("No playable videos found.");
                 return false;
             }
         }
@@ -359,9 +370,10 @@ public class Livestream
 
     private async Task PlayAsync(string video, TimeSpan offset, TimeSpan seek, Stream sender, CancellationToken ct)
     {
-        Write(seek > TimeSpan.Zero
-            ? $"Playing {video} at {offset:hh\\:mm\\:ss}, from {seek:hh\\:mm\\:ss\\.ff}"
-            : $"Playing {video} at {offset:hh\\:mm\\:ss}");
+        if (seek > TimeSpan.Zero)
+            Info("Playing {Video} at {Offset:hh\\:mm\\:ss}, from {Position:hh\\:mm\\:ss\\.ff}", video, offset, seek);
+        else
+            Info("Playing {Video} at {Offset:hh\\:mm\\:ss}", video, offset);
         var errors = new StringBuilder();
 
         var result = await Cli.Wrap("ffmpeg")
@@ -385,6 +397,6 @@ public class Livestream
             .ExecuteAsync(ct);
 
         if (result.ExitCode != 0)
-            Write($"Feeder for {video} exited with code {result.ExitCode}: {errors.ToString().Trim()}");
+            Warn("Feeder for {Video} exited with code {ExitCode}: {Errors}", video, result.ExitCode, errors.ToString().Trim());
     }
 }

@@ -221,7 +221,7 @@ public sealed class StreamQualityTests : IDisposable
         Source = new FolderSource(folder),
         Destination = new FileDestination(Output),
         Settings = settings,
-        Log = TestContext.WriteLine,
+        Log = entry => TestContext.WriteLine(entry.ToString()),
         ReadRate = readRate,
     };
 

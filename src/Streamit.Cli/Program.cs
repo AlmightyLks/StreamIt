@@ -1,4 +1,7 @@
 ﻿using System.CommandLine;
+using System.Globalization;
+using Serilog;
+using Serilog.Events;
 using Streamit.Engine;
 using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
@@ -66,6 +69,14 @@ var fpsOption = new Option<int?>("--fps")
     },
 };
 
+var logFolderOption = new Option<string>("--log-folder")
+{
+    Description = "Where to write log files, one per day; the newest 14 are kept",
+    DefaultValueFactory = _ => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+        "streamit", "logs"),
+};
+
 var rootCommand = new RootCommand("Streams a folder of videos as one continuous livestream")
 {
     folderArgument,
@@ -75,6 +86,7 @@ var rootCommand = new RootCommand("Streams a folder of videos as one continuous 
     bitrateOption,
     resolutionOption,
     fpsOption,
+    logFolderOption,
 };
 
 // Size and frame rate can only change when the video is re-encoded.
@@ -114,18 +126,42 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         FrameRate = parseResult.GetValue(fpsOption),
     };
 
+    var logFolder = Path.GetFullPath(parseResult.GetValue(logFolderOption)!);
+    using var log = new LoggerConfiguration()
+        .WriteTo.Console(
+            outputTemplate: "{Timestamp:HH:mm:ss} {Level:u3} {Message:lj}{NewLine}",
+            formatProvider: CultureInfo.InvariantCulture)
+        .WriteTo.File(
+            Path.Combine(logFolder, "streamit-.log"),
+            outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} {Level:u3} {Message:lj}{NewLine}",
+            formatProvider: CultureInfo.InvariantCulture,
+            rollingInterval: RollingInterval.Day,
+            rollOnFileSizeLimit: true,
+            fileSizeLimitBytes: 10 * 1024 * 1024,
+            retainedFileCountLimit: 14)
+        .CreateLogger();
+
     // Everything but the stream key, which the destination leaves out.
-    Console.WriteLine($"Streaming {folder} to {destination}");
-    Console.WriteLine(settings.VideoBitrateKbps is { } kbps
-        ? $"Video: re-encoded at {kbps} kbit/s, {settings.Resolution?.ToString() ?? "first video's size"}, {(settings.FrameRate is { } fps ? $"{fps} fps" : "first video's frame rate")}"
-        : "Video: copied unchanged");
+    log.Information("Streaming {Folder} to {Destination}", folder, destination.ToString());
+    if (settings.VideoBitrateKbps is { } kbps)
+        log.Information("Video: re-encoded at {BitrateKbps} kbit/s, {Size}, {FrameRate}", kbps,
+            settings.Resolution?.ToString() ?? "first video's size",
+            settings.FrameRate is { } fps ? $"{fps} fps" : "first video's frame rate");
+    else
+        log.Information("Video: copied unchanged");
+    log.Information("Log files: {LogFolder}", logFolder);
 
     var livestream = new Livestream
     {
         Source = new FolderSource(folder),
         Destination = destination,
         Settings = settings,
-        Log = Console.WriteLine,
+        Log = entry => log.Write(entry.Severity switch
+        {
+            LogSeverity.Error => LogEventLevel.Error,
+            LogSeverity.Warning => LogEventLevel.Warning,
+            _ => LogEventLevel.Information,
+        }, entry.Template, entry.Values),
     };
 
     try
@@ -134,7 +170,13 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
     }
     catch (OperationCanceledException)
     {
-        Console.WriteLine("Stopped.");
+        log.Information("Stopped.");
+    }
+    catch (Exception e)
+    {
+        // Redacted as a whole: a failure to start ffmpeg can name its arguments, the stream key among them.
+        log.Fatal("Streamit stopped unexpectedly: {Error}", destination.Redact(e.ToString()));
+        return 1;
     }
 
     return 0;

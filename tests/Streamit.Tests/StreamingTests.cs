@@ -368,7 +368,7 @@ public sealed class StreamingTests : IDisposable
             Source = source,
             Destination = destination ?? new FileDestination(output ?? Output),
             Settings = settings ?? new(),
-            Log = log,
+            Log = log is null ? null : entry => log(entry.ToString()),
             ReadRate = TestStream.Rate,
             FirstRetryDelay = TimeSpan.FromMilliseconds(50),
             MaxRetryDelay = TimeSpan.FromMilliseconds(200),
