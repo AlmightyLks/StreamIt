@@ -107,6 +107,55 @@ public sealed class StreamConfigTests : IDisposable
     }
 
     [TestMethod]
+    public void Load_FoldersAndExclusions_AreRelativeToTheFile()
+    {
+        var config = Load("""{ "folder": "a", "folders": ["b", "c"], "exclude": ["a/skip.mp4"] }""");
+
+        config.AllFolders.ShouldBe([_folder.PathTo("a"), _folder.PathTo("b"), _folder.PathTo("c")]);
+        config.Exclude.ShouldBe([_folder.PathTo("a/skip.mp4")]);
+        config.GetProblem().ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void Over_GivenFolders_ReplaceAllOfTheFilesFolders()
+    {
+        var file = new StreamConfig { Folder = "file", Folders = ["more"], Exclude = ["file/x.mp4"] };
+
+        var given = new StreamConfig { Folders = ["given"] }.Over(file);
+
+        given.AllFolders.ShouldBe(["given"]);
+        given.Exclude.ShouldBe(["file/x.mp4"]);
+        new StreamConfig().Over(file).AllFolders.ShouldBe(["file", "more"]);
+    }
+
+    [TestMethod]
+    public void GetProblem_ExclusionOutsideTheFolders_IsNamed()
+    {
+        var config = new StreamConfig { Folders = ["/videos", "/more"], Exclude = ["/more/a.mp4", "/elsewhere/b.mp4"] };
+
+        config.GetProblem().ShouldNotBeNull().ShouldContain("/elsewhere/b.mp4");
+        (config with { Exclude = ["/more/a.mp4"] }).GetProblem().ShouldBeNull();
+        (config with { PrepareFolder = "/more/prepared" }).GetProblem().ShouldNotBeNull().ShouldContain("prepare folder");
+    }
+
+    [TestMethod]
+    public void CreateSources_OnePerFolder_EachExcludingItsOwnVideos()
+    {
+        var config = new StreamConfig
+        {
+            Folder = _folder.PathTo("a") + Path.DirectorySeparatorChar,
+            Folders = [_folder.PathTo("b")],
+            Exclude = [_folder.PathTo("b/skip.mp4")],
+        };
+
+        var sources = config.CreateSources();
+
+        sources.Select(source => source.Path).ShouldBe([_folder.PathTo("a"), _folder.PathTo("b")]);
+        sources[0].Excluded.ShouldBeEmpty();
+        sources[1].Excluded.ShouldBe([_folder.PathTo("b/skip.mp4")]);
+    }
+
+    [TestMethod]
     public void CreateDestination_PicksByGivenKeyThenConfigThenEnvironment()
     {
         StreamKeys none = default, both = new("yt", "tw");

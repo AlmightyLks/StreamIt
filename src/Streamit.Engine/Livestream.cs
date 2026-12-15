@@ -194,7 +194,8 @@ public class Livestream
             : TimeSpan.Zero;
     }
 
-    internal static async Task<TimeSpan?> GetDurationAsync(string video, CancellationToken ct)
+    /// <summary>How long a video is, or null when ffprobe can't tell.</summary>
+    public static async Task<TimeSpan?> GetDurationAsync(string video, CancellationToken ct)
     {
         var result = await Cli.Wrap("ffprobe")
             .WithArguments([

@@ -89,7 +89,7 @@ public sealed class Playlist : LivestreamSource
     /// The video after <paramref name="previous"/>. When it is gone from the queue, the queue plays
     /// from the top; at the end of the queue, the pass is over and the stream starts from the top.
     /// </summary>
-    public override Task<string?> GetNextVideoAsync(string? previous = null, CancellationToken cancellationToken = default)
+    protected override Task<string?> NextAsync(string? previous, CancellationToken cancellationToken)
     {
         lock (_lock)
         {

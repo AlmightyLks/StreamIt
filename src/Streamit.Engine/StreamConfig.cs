@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Streamit.Engine.Destinations;
+using Streamit.Engine.Sources;
 
 namespace Streamit.Engine;
 
@@ -17,7 +18,18 @@ public enum StreamPlatform
 /// </summary>
 public sealed record StreamConfig
 {
+    /// <summary>A folder of videos to stream. More can be given as <see cref="Folders"/>.</summary>
     public string? Folder { get; init; }
+
+    /// <summary>Folders of videos to stream, played one after another, after <see cref="Folder"/>.</summary>
+    public string[]? Folders { get; init; }
+
+    /// <summary>Videos inside the folders to leave out of the stream.</summary>
+    public string[]? Exclude { get; init; }
+
+    /// <summary>Every folder to stream, in play order: <see cref="Folder"/>, then <see cref="Folders"/>.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> AllFolders => [.. string.IsNullOrEmpty(Folder) ? [] : new[] { Folder }, .. Folders ?? []];
 
     [JsonConverter(typeof(JsonStringEnumConverter<StreamPlatform>))]
     public StreamPlatform? Destination { get; init; }
@@ -59,6 +71,8 @@ public sealed record StreamConfig
         return config with
         {
             Folder = Resolve(config.Folder),
+            Folders = config.Folders?.Select(Resolve).OfType<string>().ToArray(),
+            Exclude = config.Exclude?.Select(Resolve).OfType<string>().ToArray(),
             LogFolder = Resolve(config.LogFolder),
             PrepareFolder = Resolve(config.PrepareFolder),
         };
@@ -69,9 +83,12 @@ public sealed record StreamConfig
     /// <summary>
     /// These values, with <paramref name="fallback"/>'s wherever one is missing.
     /// </summary>
+    /// <remarks>Folders count as one value: any given here replace all of the fallback's.</remarks>
     public StreamConfig Over(StreamConfig fallback) => new()
     {
-        Folder = Folder ?? fallback.Folder,
+        Folder = AllFolders.Count > 0 ? Folder : fallback.Folder,
+        Folders = AllFolders.Count > 0 ? Folders : fallback.Folders,
+        Exclude = Exclude ?? fallback.Exclude,
         Destination = Destination ?? fallback.Destination,
         Port = Port ?? fallback.Port,
         Bitrate = Bitrate ?? fallback.Bitrate,
@@ -86,15 +103,29 @@ public sealed record StreamConfig
     /// </summary>
     public string? GetProblem() => this switch
     {
-        { Folder: null or "" } => "Give a folder of videos, as an argument or as \"folder\" in the config file.",
+        { AllFolders.Count: 0 } => "Give a folder of videos, as an argument or as \"folder\" in the config file.",
         { Destination: { } platform } when !Enum.IsDefined(platform) => "The destination must be local, youtube or twitch.",
         { Port: < 1 or > 65535 } => "The port must be from 1 to 65535.",
         { Bitrate: <= 0 } => "The bitrate must be greater than 0.",
         { Fps: < 1 or > 240 } => "The frame rate must be from 1 to 240.",
         { Bitrate: null } when Resolution is not null || Fps is not null => "Resolution and frame rate need a bitrate, because they re-encode the video.",
-        { Folder: { } folder, PrepareFolder: { } prepare } when GetPrepareFolderProblem(folder, prepare) is { } problem => problem,
+        { PrepareFolder: { } prepare } when AllFolders.Select(folder => GetPrepareFolderProblem(folder, prepare)).OfType<string>().FirstOrDefault() is { } problem => problem,
+        { Exclude: { } exclude } when exclude.FirstOrDefault(video => !AllFolders.Any(folder => Holds(folder, video))) is { } stray =>
+            $"{stray} is not inside any of the folders, so it can't be excluded.",
         _ => null,
     };
+
+    /// <summary>
+    /// One source per folder, each leaving out the excluded videos inside it, in play order.
+    /// </summary>
+    public IReadOnlyList<FolderSource> CreateSources()
+    {
+        // Full paths without a trailing separator, so an excluded path is spelled as the source lists it.
+        var sources = AllFolders.Select(folder => new FolderSource(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)))).ToArray();
+        foreach (var video in (Exclude ?? []).Select(Path.GetFullPath))
+            sources.FirstOrDefault(source => Holds(source.Path, video))?.Exclude(video);
+        return sources;
+    }
 
     /// <summary>
     /// Why videos can't be converted into <paramref name="prepareFolder"/> ahead of a stream from

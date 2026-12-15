@@ -56,19 +56,38 @@ public static class VideoConvert
     }
 
     /// <summary>
-    /// Converts every video in a folder and its subfolders into <paramref name="outputFolder"/>, keeping the
-    /// folder structure and the names, with the extension changed to .mp4. Videos whose output exists already
-    /// are skipped, so a run picks up where the last one stopped, and one that can't be converted doesn't
-    /// stop the others. Reports progress through <paramref name="log"/> and returns how many videos it converted.
+    /// Where a video of <paramref name="folder"/> goes once converted into <paramref name="outputFolder"/>: at the
+    /// same place below it, with the extension changed to .mp4.
     /// </summary>
-    public static async Task<int> PrepareAsync(string folder, string outputFolder, ConversionProfile profile,
+    public static string GetPreparedPath(string folder, string outputFolder, string video) =>
+        Path.ChangeExtension(Path.Combine(outputFolder, Path.GetRelativePath(folder, video)), ".mp4");
+
+    /// <summary>
+    /// Converts every video of a folder source into <paramref name="outputFolder"/>, keeping the folder
+    /// structure and the names, with the extension changed to .mp4. Excluded videos are left out. Videos
+    /// whose output exists already are skipped, so a run picks up where the last one stopped, and one that
+    /// can't be converted doesn't stop the others. Reports progress through <paramref name="log"/>.
+    /// </summary>
+    /// <returns>
+    /// How many videos it converted, and a source over the converted videos that excludes the copies of
+    /// the excluded ones, which an earlier run may have converted.
+    /// </returns>
+    public static async Task<PrepareResult> PrepareAsync(FolderSource source, string outputFolder, ConversionProfile profile,
         Action<LogEntry>? log = null, CancellationToken ct = default)
     {
         var converted = 0;
+        var prepared = new FolderSource(outputFolder);
+        Directory.CreateDirectory(outputFolder);
 
-        await foreach (var video in new FolderSource(folder).GetVideosAsync(ct))
+        await foreach (var video in source.GetVideosAsync(ct))
         {
-            var output = Path.ChangeExtension(Path.Combine(outputFolder, Path.GetRelativePath(folder, video)), ".mp4");
+            var output = GetPreparedPath(source.Path, outputFolder, video);
+            if (source.Excluded.Contains(video))
+            {
+                prepared.Exclude(output);
+                continue;
+            }
+
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
 
             try
@@ -89,6 +108,9 @@ public static class VideoConvert
             }
         }
 
-        return converted;
+        return new(converted, prepared);
     }
 }
+
+/// <summary>What converting a folder ahead of time did, and the converted videos to stream.</summary>
+public sealed record PrepareResult(int Converted, FolderSource Source);

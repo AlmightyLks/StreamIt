@@ -103,10 +103,10 @@ public sealed class ConvertTests
         File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/a.mp4"));
         File.Copy(Clips.PathTo("b.mkv"), _folder.PathTo("videos/sub/b.mkv"));
 
-        var converted = await VideoConvert.PrepareAsync(_folder.PathTo("videos"), _folder.PathTo("out"), Profile,
+        var converted = await VideoConvert.PrepareAsync(new FolderSource(_folder.PathTo("videos")), _folder.PathTo("out"), Profile,
             ct: TestContext.CancellationToken);
 
-        converted.ShouldBe(2);
+        converted.Converted.ShouldBe(2);
         (await Media.GetStreamValuesAsync(_folder.PathTo("out/a.mp4"), "codec_name", TestContext.CancellationToken))
             .ShouldBe(["h264", "aac"], ignoreOrder: true);
         (await Media.GetStreamValuesAsync(_folder.PathTo("out/sub/b.mp4"), "codec_name", TestContext.CancellationToken))
@@ -118,12 +118,12 @@ public sealed class ConvertTests
     {
         Directory.CreateDirectory(_folder.PathTo("videos"));
         File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/a.mp4"));
-        await VideoConvert.PrepareAsync(_folder.PathTo("videos"), _folder.PathTo("out"), Profile, ct: TestContext.CancellationToken);
+        await VideoConvert.PrepareAsync(new FolderSource(_folder.PathTo("videos")), _folder.PathTo("out"), Profile, ct: TestContext.CancellationToken);
 
-        var converted = await VideoConvert.PrepareAsync(_folder.PathTo("videos"), _folder.PathTo("out"), Profile,
+        var converted = await VideoConvert.PrepareAsync(new FolderSource(_folder.PathTo("videos")), _folder.PathTo("out"), Profile,
             ct: TestContext.CancellationToken);
 
-        converted.ShouldBe(0);
+        converted.Converted.ShouldBe(0);
     }
 
     [TestMethod]
@@ -134,10 +134,10 @@ public sealed class ConvertTests
         File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/good.mp4"));
         var log = new List<LogEntry>();
 
-        var converted = await VideoConvert.PrepareAsync(_folder.PathTo("videos"), _folder.PathTo("out"), Profile,
+        var converted = await VideoConvert.PrepareAsync(new FolderSource(_folder.PathTo("videos")), _folder.PathTo("out"), Profile,
             log.Add, TestContext.CancellationToken);
 
-        converted.ShouldBe(1);
+        converted.Converted.ShouldBe(1);
         log.ShouldContain(entry => entry.Severity == LogSeverity.Warning && entry.ToString().Contains("bad.mp4"));
         File.Exists(_folder.PathTo("out/good.mp4")).ShouldBeTrue();
         File.Exists(_folder.PathTo("out/bad.mp4")).ShouldBeFalse();
@@ -150,7 +150,26 @@ public sealed class ConvertTests
         await File.WriteAllTextAsync(_folder.PathTo("videos/bad.mp4"), "not a video", TestContext.CancellationToken);
         File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/good.mp4"));
 
-        (await VideoConvert.PrepareAsync(_folder.PathTo("videos"), _folder.PathTo("out"), Profile, ct: TestContext.CancellationToken)).ShouldBe(1);
-        (await VideoConvert.PrepareAsync(_folder.PathTo("videos"), _folder.PathTo("out"), Profile, ct: TestContext.CancellationToken)).ShouldBe(0);
+        (await VideoConvert.PrepareAsync(new FolderSource(_folder.PathTo("videos")), _folder.PathTo("out"), Profile, ct: TestContext.CancellationToken)).Converted.ShouldBe(1);
+        (await VideoConvert.PrepareAsync(new FolderSource(_folder.PathTo("videos")), _folder.PathTo("out"), Profile, ct: TestContext.CancellationToken)).Converted.ShouldBe(0);
+    }
+
+    [TestMethod]
+    public async Task PrepareAsync_ExcludedVideo_IsNotConverted_AndItsOldCopyIsExcluded()
+    {
+        Directory.CreateDirectory(_folder.PathTo("videos"));
+        File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/a.mp4"));
+        File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/skip.mp4"));
+        Directory.CreateDirectory(_folder.PathTo("out"));
+        File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("out/skip.mp4")); // Converted by an earlier run
+        var source = new FolderSource(_folder.PathTo("videos"));
+        source.Exclude(_folder.PathTo("videos/skip.mp4"));
+
+        var result = await VideoConvert.PrepareAsync(source, _folder.PathTo("out"), Profile, ct: TestContext.CancellationToken);
+
+        result.Converted.ShouldBe(1);
+        result.Source.Path.ShouldBe(_folder.PathTo("out"));
+        result.Source.Excluded.ShouldBe([_folder.PathTo("out/skip.mp4")]);
+        (await result.Source.GetNextVideoAsync(_folder.PathTo("out/a.mp4"), TestContext.CancellationToken)).ShouldBeNull();
     }
 }

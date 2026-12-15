@@ -115,4 +115,18 @@ public sealed class PlaylistTests
         (await playlist.GetNextVideoAsync("a.mp4")).ShouldBeNull();
         (await playlist.GetNextVideoAsync()).ShouldBe("c.mp4");
     }
+
+    [TestMethod]
+    public async Task GetNextVideoAsync_SkipsExcludedVideos()
+    {
+        var playlist = new Playlist();
+        playlist.Add("a.mp4");
+        playlist.Add("b.mp4");
+        playlist.Add("c.mp4");
+
+        playlist.Exclude("b.mp4");
+
+        (await playlist.GetNextVideoAsync("a.mp4")).ShouldBe("c.mp4");
+        playlist.Videos.ShouldBe(["a.mp4", "b.mp4", "c.mp4"], "Excluding keeps the video queued");
+    }
 }

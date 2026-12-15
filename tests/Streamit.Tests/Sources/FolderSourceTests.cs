@@ -154,6 +154,85 @@ public sealed class FolderSourceTests : IDisposable
             await new FolderSource(_folder.PathTo("none")).GetNextVideoAsync());
     }
 
+    [TestMethod]
+    public async Task GetNextVideoAsync_SkipsExcludedVideos_UntilTheyAreIncluded()
+    {
+        var a = CreateFile("a.mp4");
+        var b = CreateFile("b.mp4");
+        var c = CreateFile("c.mp4");
+        var source = new FolderSource(_folder.Path);
+
+        source.Exclude(b).ShouldBeTrue();
+        source.Exclude(b).ShouldBeFalse();
+        (await source.GetNextVideoAsync(a)).ShouldBe(c);
+        (await ListVideosAsync()).ShouldBe([a, b, c], "Listing shows excluded videos too");
+
+        source.Exclude(a);
+        source.Exclude(c);
+        (await source.GetNextVideoAsync()).ShouldBeNull("Everything is excluded");
+
+        source.Include(b).ShouldBeTrue();
+        source.Include(b).ShouldBeFalse();
+        (await source.GetNextVideoAsync()).ShouldBe(b);
+    }
+
+    [TestMethod]
+    public async Task GetNextVideoAsync_VideoDeletedWhileOnAir_GoesOnAfterWhereItStood()
+    {
+        var a = CreateFile("a.mp4");
+        var b = CreateFile("b.mp4");
+        var c = CreateFile("c.mp4");
+        using var source = new FolderSource(_folder.Path);
+        var changed = Watch(source);
+        (await source.GetNextVideoAsync(a)).ShouldBe(b);
+
+        File.Delete(b);
+        await changed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CancellationToken);
+
+        (await source.GetNextVideoAsync(b)).ShouldBe(c);
+    }
+
+    [TestMethod]
+    public async Task StartWatching_NewVideoAfterTheOneOnAir_PlaysThisPass()
+    {
+        var a = CreateFile("a.mp4");
+        using var source = new FolderSource(_folder.Path);
+        var changed = Watch(source);
+        source.IsWatching.ShouldBeTrue();
+        (await source.GetNextVideoAsync()).ShouldBe(a);
+
+        var b = CreateFile("b.mp4");
+        await changed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CancellationToken);
+
+        (await source.GetNextVideoAsync(a)).ShouldBe(b);
+    }
+
+    [TestMethod]
+    public async Task Dispose_StopsWatching()
+    {
+        var a = CreateFile("a.mp4");
+        var source = new FolderSource(_folder.Path);
+        source.StartWatching();
+        source.StartWatching(); // Twice is fine
+        (await source.GetNextVideoAsync()).ShouldBe(a);
+
+        source.Dispose();
+        source.IsWatching.ShouldBeFalse();
+        CreateFile("b.mp4");
+
+        (await source.GetNextVideoAsync(a)).ShouldBeNull("Without watching, a new video waits for the next pass");
+    }
+
+    // Starts watching with a short settle time, and completes once a change is seen.
+    private static TaskCompletionSource Watch(FolderSource source)
+    {
+        FolderSource.SettleTime = TimeSpan.FromMilliseconds(100);
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.Changed += () => changed.TrySetResult();
+        source.StartWatching();
+        return changed;
+    }
+
     private async Task<List<string>> ListVideosAsync(string? folder = null) =>
         await new FolderSource(folder ?? _folder.Path)
             .GetVideosAsync(TestContext.CancellationToken)

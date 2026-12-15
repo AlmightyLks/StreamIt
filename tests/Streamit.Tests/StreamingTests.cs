@@ -532,7 +532,7 @@ public sealed class StreamingTests : IDisposable
     {
         public int Loops { get; private set; }
 
-        public override async Task<string?> GetNextVideoAsync(string? previous = null, CancellationToken cancellationToken = default)
+        protected override async Task<string?> NextAsync(string? previous, CancellationToken cancellationToken)
         {
             if (previous is not null)
             {
