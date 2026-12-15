@@ -62,8 +62,12 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [x] Check each file's format with `ffprobe`, and warn about files the platforms won't take as they are
   - Keyframes over 4 seconds apart, a different resolution, a bitrate over Twitch's cap
   - Only when the files' own video is sent unchanged; re-encoding fixes all three
-- [ ] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds (720p preset for slower uploads, hardware encoding if available)
-- [ ] Cache converted files
+- [x] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds
+  - `VideoConvert` converts ahead of time, into the same format the live re-encode makes, so converted videos can be sent unchanged; the profile picks the size, frame rate and bitrate (720p for slower uploads)
+- [ ] Hardware encoding when available
+- [x] Cache converted files
+  - Existing outputs are left as they are, so a run picks up where the last one stopped
+  - A conversion writes to a `.part` file and moves it into place, so an interrupted run can't leave a broken file cached
 - [x] Folder source: every video file (`.mp4`, `.mkv`, `.mov`, `.webm` and other common formats), in name order, looping forever
 - [ ] Playlist that can change while live, with shuffle
   - Add, remove and reorder queued videos without stopping the stream

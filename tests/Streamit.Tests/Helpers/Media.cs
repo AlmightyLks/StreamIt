@@ -105,6 +105,44 @@ internal static class Media
                 double.Parse(fields[1], CultureInfo.InvariantCulture)))];
     }
 
+    /// <summary>
+    /// One property of every stream, like "codec_name", one bare value per stream in ffprobe's own order.
+    /// With <paramref name="streamType"/> ("v:0", "a", ...), only the streams it selects.
+    /// </summary>
+    public static async Task<string[]> GetStreamValuesAsync(string path, string property, CancellationToken ct, string? streamType = null)
+    {
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                  // Only log errors
+                .. streamType is null ? Array.Empty<string>() : ["-select_streams", streamType], // Which streams to read
+                "-show_entries", $"stream={property}",          // Print that property of each stream
+                "-of", "default=noprint_wrappers=1:nokey=1",    // One bare value per line, in every ffprobe version
+                path,                                           // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        return Lines(result.StandardOutput);
+    }
+
+    /// <summary>The video's size in pixels.</summary>
+    public static async Task<(int Width, int Height)> GetSizeAsync(string path, CancellationToken ct)
+    {
+        var result = await Cli.Wrap("ffprobe")
+            .WithArguments([
+                "-v", "error",                                  // Only log errors
+                "-select_streams", "v:0",                       // The video
+                "-show_entries", "stream=width,height",         // Its size
+                "-of", "csv=p=0",                               // Comma-separated values
+                path,                                           // File to inspect
+            ])
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(ct);
+
+        var fields = Lines(result.StandardOutput).Single().Split(',');
+        return (int.Parse(fields[0], CultureInfo.InvariantCulture), int.Parse(fields[1], CultureInfo.InvariantCulture));
+    }
+
     private static string[] Lines(string text) =>
         text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
