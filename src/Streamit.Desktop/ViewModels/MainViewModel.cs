@@ -136,6 +136,7 @@ public partial class MainViewModel : ViewModelBase
             _streamingCopies = request.Converted;
             IsLive = true;
             CurrentPage = Page.Live;
+            _ = WatchForEndAsync(_streamTask);
             _log.Information("Streaming {Videos} videos to {Destination}", request.Playlist.Count, destination.ToString());
         }
         catch (Exception e)
@@ -144,6 +145,19 @@ public partial class MainViewModel : ViewModelBase
             Setup.Status = request.Destination is StreamDestination.Local ? e.Message : Redact(e.Message, request.StreamKey);
             _log.Error("Could not go live: {Error}", Redact(e.ToString(), request.StreamKey));
         }
+    }
+
+    /// <summary>Goes back to the setup view, saying why, when the stream ends without being stopped.</summary>
+    private async Task WatchForEndAsync(Task stream)
+    {
+        await Task.WhenAny(stream);
+        if (stream != _streamTask || _streamCancellation is not { IsCancellationRequested: false })
+            return;
+
+        await StopAsync();
+        Setup.Status = stream.IsFaulted
+            ? "The stream stopped because of an error; the log says more."
+            : "The stream ended: none of the videos could be played.";
     }
 
     /// <summary>Stops the stream and goes back to the setup view.</summary>

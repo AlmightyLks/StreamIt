@@ -25,6 +25,12 @@
                     <Ellipse Width="9" Height="9" VerticalAlignment="Center"
                              Fill="{Binding Health, Converter={x:Static conv:HealthToBrushConverter.Instance}}" />
                     <TextBlock Text="{Binding Health, Mode=OneWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="8,0,0,0" Background="Transparent"
+                                IsVisible="{Binding IsDownloadSlow}"
+                                ToolTip.Tip="YouTube sends the video slower than it has to go out, so viewers may see it stutter. A lower quality or downloading the source instead avoids it.">
+                        <PathIcon Width="16" Height="16" Data="{StaticResource WarningIcon}" Foreground="{StaticResource WarningBrush}" />
+                        <TextBlock Text="Slow download" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
                 </StackPanel>
                 <TextBlock Grid.Column="3" Classes="secondary" VerticalAlignment="Center"
                            Text="{Binding Uptime, Mode=OneWay, StringFormat='Up {0}'}" />

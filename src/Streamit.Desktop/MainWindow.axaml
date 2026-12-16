@@ -63,6 +63,10 @@
                     <Ellipse Width="9" Height="9" VerticalAlignment="Center"
                              Fill="{Binding Live.Health, Converter={x:Static conv:HealthToBrushConverter.Instance}}" />
                     <TextBlock Text="{Binding Live.Health}" VerticalAlignment="Center" />
+                    <Panel Background="Transparent" VerticalAlignment="Center" IsVisible="{Binding Live.IsDownloadSlow}"
+                           ToolTip.Tip="YouTube sends the video slower than it has to go out, so viewers may see it stutter. A lower quality or downloading the source instead avoids it.">
+                        <PathIcon Width="16" Height="16" Data="{StaticResource WarningIcon}" Foreground="{StaticResource WarningBrush}" />
+                    </Panel>
                     <TextBlock Classes="secondary" Text="{Binding Live.Bitrate}" VerticalAlignment="Center" />
                     <TextBlock Classes="secondary" Text="{Binding Live.Cpu, StringFormat='CPU {0}'}" VerticalAlignment="Center" />
                     <TextBlock Classes="secondary" Text="{Binding Live.Uptime}" VerticalAlignment="Center" />

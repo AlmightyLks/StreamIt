@@ -17,7 +17,7 @@ public sealed class BoolToWeightConverter : IValueConverter
         BindingOperations.DoNothing;
 }
 
-/// <summary>Connection health in colour: green while good, grey while connecting, red without data.</summary>
+/// <summary>Connection health in colour: green while good, amber while it waits for video, red without data, grey while connecting.</summary>
 public sealed class HealthToBrushConverter : IValueConverter
 {
     public static readonly HealthToBrushConverter Instance = new();
@@ -25,7 +25,8 @@ public sealed class HealthToBrushConverter : IValueConverter
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => (value?.ToString()) switch
     {
         "Good" => new SolidColorBrush(Color.Parse("#5BD6A9")),
-        "No data" => new SolidColorBrush(Color.Parse("#FF6B6B")),
+        "Waiting for video" => new SolidColorBrush(Color.Parse("#FFC15E")),
+        "No data" or "Reconnecting" => new SolidColorBrush(Color.Parse("#FF6B6B")),
         _ => new SolidColorBrush(Color.Parse("#9D9AB0")),
     };
 

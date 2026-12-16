@@ -79,7 +79,8 @@ public partial class MainWindow : Window
             _trayIcon.Icon = MakeIcon(live.Health switch
             {
                 "Good" => Color.Parse("#5BD6A9"),
-                "No data" => Color.Parse("#FF6B6B"),
+                "Waiting for video" => Color.Parse("#FFC15E"),
+                "No data" or "Reconnecting" => Color.Parse("#FF6B6B"),
                 _ => Color.Parse("#9D6BFF"),
             });
         };

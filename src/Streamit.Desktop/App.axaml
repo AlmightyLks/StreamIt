@@ -19,6 +19,8 @@
         <SolidColorBrush x:Key="DangerBrush">#FF6B6B</SolidColorBrush>
         <SolidColorBrush x:Key="DangerMutedBrush">#4A2A2E</SolidColorBrush>
         <SolidColorBrush x:Key="GoodBrush">#5BD6A9</SolidColorBrush>
+        <SolidColorBrush x:Key="WarningBrush">#FFC15E</SolidColorBrush>
+        <StreamGeometry x:Key="WarningIcon">F0 M12,2.5 L23,21.5 L1,21.5 Z M11,9 L11,15 L13,15 L13,9 Z M11,16.8 L11,18.8 L13,18.8 L13,16.8 Z</StreamGeometry>
 
         <Color x:Key="SystemAccentColor">#9D6BFF</Color>
         <Color x:Key="SystemAccentColorDark1">#7C50E0</Color>
