@@ -12,7 +12,7 @@ internal sealed class TempFolder : IDisposable
     /// </summary>
     public string PathTo(string relativePath)
     {
-        var path = System.IO.Path.Combine(Path, relativePath);
+        var path = System.IO.Path.GetFullPath(relativePath, Path); // With the system's own separators, as the app gives paths
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         return path;
     }
