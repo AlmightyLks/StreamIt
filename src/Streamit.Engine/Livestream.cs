@@ -322,7 +322,20 @@ public class Livestream
     /// </summary>
     private static async Task<string> ProbePacketsAsync(string video, string[] range, CancellationToken ct)
     {
-        var result = await Cli.Wrap("ffprobe")
+        // Now and then, seen on Windows, ffprobe stops before it has listed everything. Taken as it is,
+        // that would end the video too early and put the next one on top of it, so it is asked again.
+        const int attempts = 3;
+        for (var attempt = 1; ; attempt++)
+        {
+            var result = await ProbeAsync();
+
+            // The streams come last, so with them there the packets are all there too.
+            var output = result.StandardOutput;
+            if (attempt == attempts || result.ExitCode is 0 && output.Contains("packet|") && output.Contains("stream|"))
+                return output;
+        }
+
+        async Task<BufferedCommandResult> ProbeAsync() => await Cli.Wrap("ffprobe")
             .WithArguments([
                 "-v", "error",                                  // Only log errors
                 .. range,                                       // Which part of the file to read; all of it when empty
@@ -333,8 +346,6 @@ public class Livestream
             ])
             .WithValidation(CommandResultValidation.None)
             .ExecuteBufferedAsync(ct);
-
-        return result.StandardOutput;
     }
 
     /// <summary>Longest stretch between keyframes the platforms take on a stream sent unchanged.</summary>
