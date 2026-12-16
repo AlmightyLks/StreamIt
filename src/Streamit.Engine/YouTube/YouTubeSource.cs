@@ -18,8 +18,11 @@ public sealed class YouTubeSource(YtDlp ytDlp, string url, YouTubeTabs tabs = Yo
 
     public YouTubeTabs Tabs { get; } = tabs;
 
-    /// <summary>What the link held when it was last read; null until then.</summary>
-    public YouTubeListing? Listing { get; private set; }
+    /// <summary>What the link held when it was last read; null until then. Can be set to what an earlier run read.</summary>
+    public YouTubeListing? Listing { get; set; }
+
+    /// <summary>Whether the link is read again by itself; when off, only <see cref="RefreshAsync"/> does.</summary>
+    public bool AutoUpdate { get; set; } = true;
 
     /// <summary>Raised, on a background thread, when watching finds the link's videos changed.</summary>
     public event Action? Changed;
@@ -38,7 +41,7 @@ public sealed class YouTubeSource(YtDlp ytDlp, string url, YouTubeTabs tabs = Yo
     public async Task<IReadOnlyList<string>> GetVideosAsync(CancellationToken cancellationToken = default) =>
         [.. (Listing ?? await RefreshAsync(cancellationToken)).Videos.Select(video => video.Url)];
 
-    /// <summary>Looks at the link again every <see cref="YouTubeDownloader.RefreshEvery"/>, raising <see cref="Changed"/> when its videos changed.</summary>
+    /// <summary>Looks at the link again every <see cref="YouTubeDownloader.RefreshEvery"/>, raising <see cref="Changed"/> when its videos changed. Does nothing while <see cref="AutoUpdate"/> is off.</summary>
     public void StartWatching() => _watching ??= Task.Run(async () =>
     {
         while (!_stopping.IsCancellationRequested)
@@ -46,6 +49,9 @@ public sealed class YouTubeSource(YtDlp ytDlp, string url, YouTubeTabs tabs = Yo
             try
             {
                 await Task.Delay(YouTubeDownloader.RefreshEvery, _stopping.Token);
+                if (!AutoUpdate)
+                    continue;
+
                 var before = Listing?.Videos.Select(video => video.Id).ToList() ?? [];
                 var after = await RefreshAsync(_stopping.Token);
                 if (!before.SequenceEqual(after.Videos.Select(video => video.Id)))
@@ -65,7 +71,7 @@ public sealed class YouTubeSource(YtDlp ytDlp, string url, YouTubeTabs tabs = Yo
     protected override async Task<string?> NextAsync(string? previous, CancellationToken cancellationToken)
     {
         // A new pass reads the link again once the last reading is old, unless it is being watched.
-        if (Listing is null || (previous is null && _watching is null && DateTime.UtcNow - _listedAt > YouTubeDownloader.RefreshEvery))
+        if (Listing is null || (previous is null && AutoUpdate && _watching is null && DateTime.UtcNow - _listedAt > YouTubeDownloader.RefreshEvery))
         {
             try
             {

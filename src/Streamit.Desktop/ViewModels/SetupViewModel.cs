@@ -81,19 +81,10 @@ public partial class SetupViewModel : ViewModelBase
         // The empty-state hint, the count and the search results follow the list.
         Videos.CollectionChanged += (_, args) =>
         {
-            OnPropertyChanged(nameof(HasVideos));
-            OnPropertyChanged(nameof(ShowsEmptyHint));
-            OnPropertyChanged(nameof(ShowsLoading));
-            OnPropertyChanged(nameof(PlaylistSummary));
-            OnPropertyChanged(nameof(HasStreamedVideos));
-            ShowResumePoint();
-
-            // A drag moves one row; moving just that one keeps the other rows, and the scroll, where they are.
-            if (args is { Action: NotifyCollectionChangedAction.Move, NewItems: [VideoItemViewModel moved] }
-                && VisibleVideos.IndexOf(moved) is >= 0 and var from)
-                VisibleVideos.Move(from, Videos.Take(args.NewStartingIndex).Count(VisibleVideos.Contains));
+            if (_changingMany)
+                _manyChanged = true;
             else
-                ShowSearchResults();
+                VideosChanged(args);
         };
 
         // A new frame in the cache changes what the folders take; follow it, a moment after the
@@ -101,6 +92,49 @@ public partial class SetupViewModel : ViewModelBase
         Thumbnails.CacheChanged += () => Dispatcher.UIThread.Post(DebounceStorageRefresh);
 
         _ = RefreshStorageAsync();
+    }
+
+    private bool _changingMany;
+    private bool _manyChanged;
+
+    /// <summary>
+    /// Makes many changes to the list and follows them once at the end, so adding a channel's
+    /// thousands of videos filters the list once rather than once per video.
+    /// </summary>
+    private void ChangeManyVideos(Action change)
+    {
+        _changingMany = true;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            _changingMany = false;
+            if (_manyChanged)
+            {
+                _manyChanged = false;
+                VideosChanged(null);
+            }
+        }
+    }
+
+    /// <summary>Shows the list as it is now, after one change or, with none given, after many.</summary>
+    private void VideosChanged(NotifyCollectionChangedEventArgs? change)
+    {
+        OnPropertyChanged(nameof(HasVideos));
+        OnPropertyChanged(nameof(ShowsEmptyHint));
+        OnPropertyChanged(nameof(ShowsLoading));
+        OnPropertyChanged(nameof(PlaylistSummary));
+        OnPropertyChanged(nameof(HasStreamedVideos));
+        ShowResumePoint();
+
+        // A drag moves one row; moving just that one keeps the other rows, and the scroll, where they are.
+        if (change is { Action: NotifyCollectionChangedAction.Move, NewItems: [VideoItemViewModel moved] }
+            && VisibleVideos.IndexOf(moved) is >= 0 and var from)
+            VisibleVideos.Move(from, Videos.Take(change.NewStartingIndex).Count(VisibleVideos.Contains));
+        else
+            ShowSearchResults();
     }
 
     /// <summary>The last saved setup, restored so the app opens ready to go live again.</summary>
@@ -156,9 +190,9 @@ public partial class SetupViewModel : ViewModelBase
             {
                 if (saved is { YouTube: { } url, Mode: { } mode })
                     await AddYouTubeSourceAsync(url, mode, saved.Title ?? url, saved.Enabled, saved.Excluded, save: false,
-                        tabs: saved.Tabs ?? YouTubeTabs.Videos);
+                        tabs: saved.Tabs ?? YouTubeTabs.Videos, autoUpdate: saved.AutoUpdate ?? true);
                 else if (saved.Folder is { } savedFolder)
-                    await AddSourceAsync(savedFolder, saved.Enabled, saved.Excluded, save: false);
+                    await AddSourceAsync(savedFolder, saved.Enabled, saved.Excluded, save: false, autoUpdate: saved.AutoUpdate ?? true);
             }
 
             if (settings.Sources is null && settings.Folder is { } folder && Directory.Exists(folder))
@@ -214,8 +248,8 @@ public partial class SetupViewModel : ViewModelBase
         {
             Destination = Destination.ToString(),
             Sources = [.. Sources.Select(source => source.IsYouTube
-                ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs)
-                : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded]))],
+                ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs, source.AutoUpdate)
+                : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded], AutoUpdate: source.AutoUpdate))],
             SendUnchanged = unchanged,
             Resolution = resolution,
             CustomResolution = customResolution,
@@ -704,18 +738,22 @@ public partial class SetupViewModel : ViewModelBase
     /// Adds a folder as a source, ticked unless saved otherwise, and watches it for new videos.
     /// A folder already among the sources is left as it is.
     /// </summary>
-    public Task AddSourceAsync(string folder, bool isEnabled = true, IEnumerable<string>? excluded = null, bool save = true) =>
-        AddAsync(new SourceViewModel(folder, isEnabled, excluded), save);
+    public Task AddSourceAsync(string folder, bool isEnabled = true, IEnumerable<string>? excluded = null, bool save = true,
+        bool autoUpdate = true) =>
+        AddAsync(new SourceViewModel(folder, isEnabled, excluded) { AutoUpdate = autoUpdate }, save);
 
     /// <summary>
     /// Adds a YouTube channel or playlist as a source, ticked unless saved otherwise. A downloaded one
     /// starts downloading what it doesn't have yet; a streamed one is read now and again later.
     /// </summary>
     public Task AddYouTubeSourceAsync(string url, YouTubeMode mode, string title, bool isEnabled = true, IEnumerable<string>? excluded = null,
-        bool save = true, YouTubeTabs tabs = YouTubeTabs.Videos) =>
-        AddAsync(new SourceViewModel(url, mode, title, FindYtDlp() ?? new YtDlp(), DiskUsage.YouTubeFolder, isEnabled, excluded, tabs), save);
+        bool save = true, YouTubeTabs tabs = YouTubeTabs.Videos, bool autoUpdate = true) =>
+        AddAsync(new SourceViewModel(url, mode, title, FindYtDlp() ?? new YtDlp(), DiskUsage.YouTubeFolder, isEnabled, excluded, tabs) { AutoUpdate = autoUpdate }, save);
 
-    /// <summary>Adds a source and watches it for new videos; one already among the sources is left as it is.</summary>
+    /// <summary>
+    /// Adds a source and watches it for new videos; one already among the sources is left as it is.
+    /// What it held last run joins the queue at once, and is brought up to date behind the scenes.
+    /// </summary>
     private async Task AddAsync(SourceViewModel source, bool save)
     {
         if (Sources.Any(other => other.Key == source.Key))
@@ -733,40 +771,67 @@ public partial class SetupViewModel : ViewModelBase
                 _ = ToggleSourceAsync(source);
             if (args.PropertyName is nameof(SourceViewModel.IsEnabled) or nameof(SourceViewModel.IsLoading))
                 LoadingChanged();
+            if (args.PropertyName is nameof(SourceViewModel.AutoUpdate))
+            {
+                SourcesChanged?.Invoke(this, EventArgs.Empty);
+                if (source.AutoUpdate)
+                    _ = UpdateSourceAsync(source); // Catches up on what it missed while off
+            }
         };
         LoadingChanged();
+
+        var cached = await source.LoadCachedAsync();
+        if (cached)
+            ShowVideos(source);
         source.StartWatching(() => Dispatcher.UIThread.Post(() => _ = ScanAsync(source)));
 
-        await ScanAsync(source);
+        // A downloaded source reads its link by itself once it starts.
+        if (!cached)
+            await ScanAsync(source);
+        else if (source.AutoUpdate)
+            _ = ScanAsync(source, readLink: source.IsStreamed);
         if (save)
             SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// Lists a source again and brings the playlist in line: videos gone from the folder leave it,
-    /// and new ones join its end while the source is ticked.
-    /// </summary>
-    private async Task ScanAsync(SourceViewModel source)
+    /// <summary>Reads a source again now: its folder, or its YouTube link.</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task UpdateSourceAsync(SourceViewModel source) => ScanAsync(source, readLink: true);
+
+    /// <summary>Lists a source again and brings the playlist in line with it.</summary>
+    private async Task ScanAsync(SourceViewModel source, bool readLink = false)
     {
-        var listed = await source.RefreshAsync(CancellationToken.None);
+        await source.RefreshAsync(readLink && source.IsYouTube);
+        ShowVideos(source);
+    }
+
+    /// <summary>
+    /// Brings the playlist in line with what a source holds: videos gone from it leave, and new ones
+    /// join the end while the source is ticked. Runs on the UI thread in one go, so two scans can't
+    /// both add the same video.
+    /// </summary>
+    private void ShowVideos(SourceViewModel source)
+    {
         if (!Sources.Contains(source))
             return;
 
-        // Runs on the UI thread from here on, so two scans can't both add the same video.
-        var present = listed.ToHashSet(StringComparer.Ordinal);
-        foreach (var gone in Videos.Where(video => video.Source == source && !present.Contains(video.Path)).ToList())
-            Videos.Remove(gone);
-
-        if (source.IsEnabled)
+        ChangeManyVideos(() =>
         {
+            var present = source.Videos.ToHashSet(StringComparer.Ordinal);
+            foreach (var gone in Videos.Where(video => video.Source == source && !present.Contains(video.Path)).ToList())
+                Videos.Remove(gone);
+
+            if (!source.IsEnabled)
+                return;
+
             var queued = Videos.Where(video => video.Source == source).Select(video => video.Path).ToHashSet(StringComparer.Ordinal);
-            var added = listed.Where(video => !queued.Contains(video) && !source.Source.Excluded.Contains(video)).ToList();
+            var added = source.Videos.Where(video => !queued.Contains(video) && !source.Source.Excluded.Contains(video)).ToList();
             foreach (var video in added)
                 Add(new VideoItemViewModel(video, source));
 
             if (added.Count > 0)
                 VideosFound?.Invoke(this, added);
-        }
+        });
 
         ShowExcluded();
     }
@@ -781,7 +846,7 @@ public partial class SetupViewModel : ViewModelBase
     {
         if (source.IsEnabled)
         {
-            RestoreUnticked(source);
+            ChangeManyVideos(() => RestoreUnticked(source));
             await ScanAsync(source);
         }
         else
@@ -796,8 +861,11 @@ public partial class SetupViewModel : ViewModelBase
                     after = video;
 
             _untickedVideos[source] = hidden;
-            foreach (var (video, _) in hidden)
-                Videos.Remove(video);
+            ChangeManyVideos(() =>
+            {
+                foreach (var (video, _) in hidden)
+                    Videos.Remove(video);
+            });
         }
 
         SourcesChanged?.Invoke(this, EventArgs.Empty);
@@ -849,9 +917,13 @@ public partial class SetupViewModel : ViewModelBase
             return;
 
         source.Dispose();
+        SourceCache.Delete(source.Key);
         _untickedVideos.Remove(source);
-        foreach (var video in Videos.Where(video => video.Source == source).ToList())
-            Videos.Remove(video);
+        ChangeManyVideos(() =>
+        {
+            foreach (var video in Videos.Where(video => video.Source == source).ToList())
+                Videos.Remove(video);
+        });
 
         OnPropertyChanged(nameof(HasSources));
         LoadingChanged();

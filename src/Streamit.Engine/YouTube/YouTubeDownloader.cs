@@ -14,7 +14,9 @@ public sealed class YouTubeDownloader(YtDlp ytDlp, string url, string folder, Yo
     public static TimeSpan RefreshEvery { get; set; } = TimeSpan.FromMinutes(30);
 
     private readonly CancellationTokenSource _stopping = new();
+    private readonly SemaphoreSlim _wake = new(0);
     private Task? _running;
+    private DateTime _listedAt;
 
     public string Url { get; } = url;
 
@@ -22,8 +24,14 @@ public sealed class YouTubeDownloader(YtDlp ytDlp, string url, string folder, Yo
 
     public YouTubeTabs Tabs { get; } = tabs;
 
-    /// <summary>What the link held when it was last read; null until then.</summary>
-    public YouTubeListing? Listing { get; private set; }
+    /// <summary>What the link held when it was last read; null until then. Can be set to what an earlier run read.</summary>
+    public YouTubeListing? Listing { get; set; }
+
+    /// <summary>
+    /// Whether the link is read again by itself, at the start and every <see cref="RefreshEvery"/>; when
+    /// off, only <see cref="RefreshAsync"/> does. What is already listed is downloaded either way.
+    /// </summary>
+    public bool AutoUpdate { get; set; } = true;
 
     /// <summary>How many listed videos are not downloaded yet.</summary>
     public int Missing { get; private set; }
@@ -34,6 +42,9 @@ public sealed class YouTubeDownloader(YtDlp ytDlp, string url, string folder, Yo
     /// <summary>Raised, on a background thread, with each video's file once it is downloaded.</summary>
     public event Action<string>? Downloaded;
 
+    /// <summary>Raised, on a background thread, when <see cref="Missing"/> has changed.</summary>
+    public event Action? MissingChanged;
+
     /// <summary>Raised, on a background thread, when the link or a video can't be read; says why.</summary>
     public event Action<string>? Failed;
 
@@ -42,62 +53,90 @@ public sealed class YouTubeDownloader(YtDlp ytDlp, string url, string folder, Yo
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        while (!cancellationToken.IsCancellationRequested)
+        try
         {
-            try
+            while (true)
             {
-                await DownloadMissingAsync(cancellationToken);
-                await Task.Delay(RefreshEvery, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception e)
-            {
-                Failed?.Invoke(e.Message);
                 try
                 {
-                    await Task.Delay(RefreshEvery, cancellationToken);
+                    if (Listing is null || (AutoUpdate && DateTime.UtcNow - _listedAt >= RefreshEvery))
+                        await ReadAsync(cancellationToken);
+                    await DownloadMissingAsync(Listing!, cancellationToken);
                 }
-                catch (OperationCanceledException)
+                catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    return;
+                    Failed?.Invoke(e.Message);
                 }
+
+                // Until the next look is due, or the link is read by hand.
+                await _wake.WaitAsync(RefreshEvery, cancellationToken);
             }
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
-    /// <summary>Reads the link, then downloads every video not in the folder yet, in play order.</summary>
-    public async Task DownloadMissingAsync(CancellationToken cancellationToken = default)
+    /// <summary>Reads the link now; its new videos are downloaded in the background once started.</summary>
+    /// <exception cref="InvalidOperationException">yt-dlp could not read the link.</exception>
+    public async Task<YouTubeListing> RefreshAsync(CancellationToken cancellationToken = default)
+    {
+        var listing = await ReadAsync(cancellationToken);
+        _wake.Release();
+        return listing;
+    }
+
+    private async Task<YouTubeListing> ReadAsync(CancellationToken cancellationToken)
     {
         var listing = await ytDlp.ListAsync(Url, Tabs, cancellationToken);
         Listing = listing;
+        _listedAt = DateTime.UtcNow;
+        Missing = FindMissing(listing).Count;
+        Listed?.Invoke(listing);
+        return listing;
+    }
+
+    /// <summary>
+    /// Downloads every listed video not in the folder yet, in play order. Stops early when the link
+    /// was read again meanwhile, so the newer listing is followed instead.
+    /// </summary>
+    private async Task DownloadMissingAsync(YouTubeListing listing, CancellationToken cancellationToken)
+    {
         Directory.CreateDirectory(Folder);
 
-        var missing = listing.Videos
-            .Select((video, index) => (Video: video, File: Path.Combine(Folder, FileName(listing, index, video))))
-            .Where(item => FindDownloaded(Folder, item.Video.Id) is null)
-            .ToList();
+        var missing = FindMissing(listing);
         Missing = missing.Count;
-        Listed?.Invoke(listing);
+        MissingChanged?.Invoke();
 
         foreach (var (video, file) in missing)
         {
+            if (Listing != listing)
+                return;
+
             try
             {
                 await ytDlp.DownloadAsync(video, file, cancellationToken);
+                Missing--;
                 Downloaded?.Invoke(file);
             }
             catch (InvalidOperationException e)
             {
                 // Private, members-only or removed videos are passed over; the next look tries again.
+                Missing--;
                 Failed?.Invoke($"{video.Title}: {e.Message}");
             }
 
-            Missing--;
+            MissingChanged?.Invoke();
         }
     }
+
+    /// <summary>The listed videos not in the folder yet, each with the file it goes to.</summary>
+    private List<(YouTubeVideo Video, string File)> FindMissing(YouTubeListing listing) =>
+    [
+        .. listing.Videos
+            .Select((video, index) => (Video: video, File: Path.Combine(Folder, FileName(listing, index, video))))
+            .Where(item => FindDownloaded(Folder, item.Video.Id) is null),
+    ];
 
     /// <summary>
     /// A video's file name: what orders it (a channel's upload date, a playlist's place), its title,

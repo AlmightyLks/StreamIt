@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using Shouldly;
 using Streamit.Engine;
 using Streamit.Engine.YouTube;
@@ -121,6 +124,72 @@ public sealed class YouTubeTests
         first.ShouldBe("https://www.youtube.com/watch?v=a0000000000");
         second.ShouldBe("https://www.youtube.com/watch?v=c0000000000");
         (await source.GetNextVideoAsync(second)).ShouldBeNull();
+    }
+
+    [TestMethod]
+    public async Task GetStreamUrlsAsync_WaitsForALinkThatIsRefusedAtFirst()
+    {
+        using var folder = new TempFolder();
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var link = $"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/video";
+        var asked = 0;
+        var serving = Task.Run(async () =>
+        {
+            foreach (var status in new[] { "403 Forbidden", "403 Forbidden", "200 OK" })
+            {
+                using var client = await server.AcceptTcpClientAsync();
+                await using var stream = client.GetStream();
+                _ = await stream.ReadAsync(new byte[4096]);
+                asked++;
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+            }
+        });
+
+        var links = await FakeYtDlp(folder, link).GetStreamUrlsAsync("https://www.youtube.com/watch?v=a0000000000");
+
+        links.ShouldBe([link]);
+        asked.ShouldBe(3);
+        await serving;
+    }
+
+    [TestMethod]
+    public async Task Downloader_WithAutoUpdateOff_DownloadsWhatIsListed_AndReadsTheLinkOnlyWhenAsked()
+    {
+        using var folder = new TempFolder();
+        var reads = folder.PathTo("reads");
+        File.WriteAllText(reads, "");
+        File.WriteAllText(folder.PathTo("list.json"), """
+            {"title": "Mix", "entries": [{"id": "a0000000000"}, {"id": "b0000000000"}]}
+            """);
+        var ytDlp = FakeYtDlpScript(folder, $"""
+            case "$*" in
+              *--flat-playlist*) echo read >> '{reads}'; cat '{folder.PathTo("list.json")}' ;;
+              *) while [ "$1" != "--output" ]; do shift; done; echo video > "$(echo "$2" | sed 's/%(ext)s/mp4/')" ;;
+            esac
+            """);
+        const string url = "https://www.youtube.com/playlist?list=PL1";
+        var videos = folder.PathTo("videos");
+        using var downloader = new YouTubeDownloader(ytDlp, url, videos)
+        {
+            AutoUpdate = false,
+            Listing = new YouTubeListing(url, "Mix", IsChannel: false, [new("a0000000000", "a", null, null)]),
+        };
+
+        downloader.Start();
+        await WaitForAsync("a0000000000");
+        File.ReadAllLines(reads).ShouldBeEmpty();
+
+        await downloader.RefreshAsync();
+        await WaitForAsync("b0000000000");
+        File.ReadAllLines(reads).Length.ShouldBe(1);
+
+        async Task WaitForAsync(string id)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (YouTubeDownloader.FindDownloaded(videos, id) is null)
+                await Task.Delay(20, timeout.Token);
+        }
     }
 
     [TestMethod]

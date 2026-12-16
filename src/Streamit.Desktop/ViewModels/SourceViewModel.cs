@@ -98,6 +98,11 @@ public partial class SourceViewModel : ViewModelBase, IDisposable
         _ => Key,
     };
 
+    /// <summary>What updating by itself means for this source, for the checkbox's tooltip.</summary>
+    public string AutoUpdateTip => IsYouTube
+        ? "Look for new videos on startup and every 30 minutes"
+        : "Look for new videos on startup and whenever the folder changes";
+
     /// <summary>Whether its videos are in the playlist.</summary>
     [ObservableProperty]
     private bool _isEnabled;
@@ -116,20 +121,75 @@ public partial class SourceViewModel : ViewModelBase, IDisposable
     /// <summary>Why YouTube couldn't be read, last time it was tried.</summary>
     private string? _problem;
 
-    /// <summary>Lists its videos again; a folder that is gone, or a link that can't be read, has none.</summary>
-    public async Task<IReadOnlyList<string>> RefreshAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether it keeps itself up to date: read on startup, then a folder is watched and a YouTube
+    /// link read again every half hour. When off, it changes only when updated by hand.
+    /// </summary>
+    [ObservableProperty]
+    private bool _autoUpdate = true;
+
+    partial void OnAutoUpdateChanged(bool value)
     {
+        Streamed?.AutoUpdate = value;
+        Downloader?.AutoUpdate = value;
+        if (_changed is not null)
+            WatchFolder();
+    }
+
+    /// <summary>Whether it is being read right now.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUpdate))]
+    private bool _isUpdating;
+
+    public bool CanUpdate => !IsUpdating;
+
+    /// <summary>Takes up what it held in an earlier run; false when it hasn't been read before.</summary>
+    public async Task<bool> LoadCachedAsync()
+    {
+        if (await Task.Run(() => SourceCache.Load(Key)) is not { } cached)
+            return false;
+
+        if (cached.Listing is { } listing)
+        {
+            VideoNames.Remember(listing);
+            Streamed?.Listing = listing;
+            Downloader?.Listing = listing;
+        }
+
+        Videos = cached.Videos;
+        IsLoading = false;
+        UpdateSummary();
+        return true;
+    }
+
+    /// <summary>
+    /// Lists its videos again. A folder is always looked through; a YouTube link is read when
+    /// <paramref name="readLink"/> says so or it never was, else its last reading is used. A folder
+    /// that is gone has no videos; a link that can't be read keeps the ones it had.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> RefreshAsync(bool readLink, CancellationToken cancellationToken = default)
+    {
+        IsUpdating = true;
         try
         {
             if (Streamed is { } streamed)
             {
-                var listing = await Task.Run(() => streamed.RefreshAsync(cancellationToken), cancellationToken);
+                var listing = readLink || streamed.Listing is null
+                    ? await Task.Run(() => streamed.RefreshAsync(cancellationToken), cancellationToken)
+                    : streamed.Listing;
                 VideoNames.Remember(listing);
                 Videos = [.. listing.Videos.Select(video => video.Url)];
-                _problem = null;
             }
             else
+            {
+                if (readLink && Downloader is { } downloader)
+                    await Task.Run(() => downloader.RefreshAsync(cancellationToken), cancellationToken);
                 Videos = await Task.Run(() => Files!.GetVideosAsync(cancellationToken).ToArrayAsync(cancellationToken).AsTask(), cancellationToken);
+            }
+
+            if (readLink || Streamed is not null)
+                _problem = null;
+            SaveCache();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -138,17 +198,32 @@ public partial class SourceViewModel : ViewModelBase, IDisposable
         catch (InvalidOperationException e)
         {
             _problem = e.Message;
-            Videos = [];
+        }
+        finally
+        {
+            IsUpdating = false;
+            IsLoading = false;
         }
 
-        IsLoading = false;
         UpdateSummary();
         return Videos;
     }
 
+    private bool _disposed;
+
+    private void SaveCache()
+    {
+        var cached = new CachedSource([.. Videos], Streamed?.Listing ?? Downloader?.Listing);
+        _ = Task.Run(() =>
+        {
+            if (!_disposed)
+                SourceCache.Save(Key, cached);
+        });
+    }
+
     public void UpdateSummary()
     {
-        if (Streamed is not null && _problem is not null)
+        if (_problem is not null && Videos.Count is 0)
         {
             Summary = "Can't read YouTube";
             return;
@@ -168,29 +243,25 @@ public partial class SourceViewModel : ViewModelBase, IDisposable
             parts.Add($"{excluded} excluded");
         if (IsStreamed)
             parts.Add("streamed");
+        if (_problem is not null)
+            parts.Add("can't read YouTube");
         Summary = string.Join(" · ", parts);
 
         static string Count(int count) => count is 1 ? "1 video" : $"{count} videos";
     }
 
+    private Action? _changed;
+
     /// <summary>
-    /// Starts looking for new videos: a folder is watched, a downloaded source downloads what is
-    /// missing, and a streamed one reads its link again now and then. <paramref name="changed"/> is
-    /// called, on a background thread, when there may be new videos.
+    /// Starts looking for new videos, as far as <see cref="AutoUpdate"/> allows. A downloaded source also
+    /// downloads what is missing. <paramref name="changed"/> is called, on a background thread, when
+    /// there may be new videos.
     /// </summary>
     public void StartWatching(Action changed)
     {
-        try
-        {
-            if (Files is { } files)
-            {
-                files.Changed += changed;
-                files.StartWatching();
-            }
-        }
-        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
-        {
-        }
+        _changed = changed;
+        Files?.Changed += changed;
+        WatchFolder();
 
         if (Streamed is { } streamed)
         {
@@ -201,14 +272,41 @@ public partial class SourceViewModel : ViewModelBase, IDisposable
         if (Downloader is { } downloader)
         {
             // The count of videos still to come changes as each lands; the folder's watch adds them.
-            downloader.Listed += _ => Dispatcher.UIThread.Post(UpdateSummary);
-            downloader.Downloaded += _ => Dispatcher.UIThread.Post(UpdateSummary);
+            downloader.Listed += _ => Dispatcher.UIThread.Post(() =>
+            {
+                _problem = null;
+                UpdateSummary();
+                SaveCache();
+            });
+            downloader.MissingChanged += () => Dispatcher.UIThread.Post(UpdateSummary);
             downloader.Start();
+        }
+    }
+
+    /// <summary>
+    /// Watches the folder while it updates by itself, or stops. The folder YouTube videos are
+    /// downloaded into is always watched, so each joins as it lands.
+    /// </summary>
+    private void WatchFolder()
+    {
+        if (Files is not { } files)
+            return;
+
+        try
+        {
+            if (AutoUpdate || Downloader is not null)
+                files.StartWatching();
+            else
+                files.Dispose(); // Stops the watch; it can be started again
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+        {
         }
     }
 
     public void Dispose()
     {
+        _disposed = true;
         Files?.Dispose();
         Streamed?.Dispose();
         Downloader?.Dispose();

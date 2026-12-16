@@ -67,7 +67,7 @@ public sealed record AppSettings
 
 /// <summary>
 /// One saved source: its folder, or its YouTube link with how it plays and its title; whether it is
-/// ticked; and the videos excluded from it.
+/// ticked; the videos excluded from it; and whether it updates by itself, which it does unless turned off.
 /// </summary>
 public sealed record SavedSource(
     string? Folder,
@@ -76,9 +76,11 @@ public sealed record SavedSource(
     string? YouTube = null,
     [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeMode>))] YouTubeMode? Mode = null,
     string? Title = null,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeTabs>))] YouTubeTabs? Tabs = null);
+    [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeTabs>))] YouTubeTabs? Tabs = null,
+    bool? AutoUpdate = null);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(AppSettings))]
 [JsonSerializable(typeof(PlayedVideo[]))]
+[JsonSerializable(typeof(CachedSource))]
 internal sealed partial class AppSettingsJsonContext : JsonSerializerContext;
