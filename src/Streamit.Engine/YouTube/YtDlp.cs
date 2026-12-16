@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using CliWrap;
@@ -128,14 +131,50 @@ public sealed class YtDlp(string executable = "yt-dlp")
 
     /// <summary>
     /// The links a video's picture and sound play from right now: one, or one each. They stop working
-    /// after a few hours, so they are asked for just before playing.
+    /// after a few hours, so they are asked for just before playing. YouTube refuses some links for
+    /// their first few seconds, so they are handed out once they answer.
     /// </summary>
     /// <exception cref="InvalidOperationException">yt-dlp could not read the video.</exception>
     public async Task<IReadOnlyList<string>> GetStreamUrlsAsync(string url, CancellationToken cancellationToken = default)
     {
         var output = await RunAsync(["--format", Format, "--get-url", "--no-playlist", url], cancellationToken);
         var urls = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return urls.Length > 0 ? urls : throw new InvalidOperationException($"yt-dlp gave no link for {url}.");
+        if (urls.Length is 0)
+            throw new InvalidOperationException($"yt-dlp gave no link for {url}.");
+
+        await Task.WhenAll(urls.Where(IsWebAddress).Select(link => WaitUntilReadableAsync(link, cancellationToken)));
+        return urls;
+    }
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    /// <summary>How long a new link may be refused before it is handed out as it is.</summary>
+    private static readonly TimeSpan LinkWait = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Waits while a link is refused as forbidden, asking for its first bytes now and again. Any other
+    /// answer, or none, is left for the reader to deal with.
+    /// </summary>
+    private static async Task WaitUntilReadableAsync(string link, CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(started) < LinkWait)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, link);
+                request.Headers.Range = new RangeHeaderValue(0, 1);
+                using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                if (response.StatusCode is not HttpStatusCode.Forbidden)
+                    return;
+            }
+            catch (Exception e) when (e is HttpRequestException || (e is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+            {
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(0.5), cancellationToken);
+        }
     }
 
     /// <summary>Whether a web address is one yt-dlp plays from, rather than a file.</summary>
