@@ -31,6 +31,14 @@ public class Livestream
     /// <summary>The session on air, whose progress the statistics read; null while none is running.</summary>
     private volatile Session? currentSession;
 
+    /// <summary>The video being fed, or got ready for it.</summary>
+    private volatile string? feeding;
+
+    private volatile bool running;
+
+    /// <summary>Whether the stream failed and nothing has gone out since.</summary>
+    private volatile bool restarting;
+
     /// <summary>The video being fed, which a skip ends early; null between videos.</summary>
     private volatile CancellationTokenSource? skipping;
 
@@ -64,16 +72,31 @@ public class Livestream
     /// </summary>
     public async Task StartAsync(ResumePoint? resume, CancellationToken cancellationToken)
     {
+        running = true;
+        restarting = false;
+        try
+        {
+            await KeepStreamingAsync(resume, cancellationToken);
+        }
+        finally
+        {
+            running = false;
+        }
+    }
+
+    private async Task KeepStreamingAsync(ResumePoint? resume, CancellationToken cancellationToken)
+    {
         var failuresInARow = 0;
 
         while (true)
         {
-            var session = new Session(resume);
+            var session = new Session(resume, ReadRate);
             var started = Stopwatch.GetTimestamp();
 
             if (await RunSessionAsync(session, cancellationToken) is not { } failure)
                 return;
 
+            restarting = true;
             failuresInARow = Stopwatch.GetElapsedTime(started) >= HealthyAfter ? 1 : failuresInARow + 1;
             resume = session.GetResumePoint();
 
@@ -89,6 +112,12 @@ public class Livestream
             await Task.Delay(delay, cancellationToken);
         }
     }
+
+    /// <summary>
+    /// How long getting the next video ready may take before it counts as a stall. Longer than
+    /// <see cref="StallTimeout"/>: a restart would only begin the same lookup again.
+    /// </summary>
+    private static readonly TimeSpan PrepareTimeout = TimeSpan.FromMinutes(1);
 
     /// <summary>
     /// Runs one sender until it fails or stalls, and says why; null when there was nothing to play.
@@ -109,7 +138,7 @@ public class Livestream
                 while (true)
                 {
                     await Task.Delay(StallTimeout / 5, watchCts.Token);
-                    if (session.SinceProgress > StallTimeout)
+                    if (session.SinceProgress > (session.IsPreparing ? PrepareTimeout : StallTimeout))
                     {
                         stalled = true;
                         await sessionCts.CancelAsync();
@@ -129,7 +158,7 @@ public class Livestream
                     "-hide_banner",                         // Skip the version banner
                     "-loglevel", "warning",                 // Only log warnings and errors
                     "-progress", "pipe:1",                  // Report how far the stream has got, on standard output
-                    "-stats_period", "0.5",                 // Twice a second
+                    "-stats_period", "0.25",                // Four times a second
                     "-readrate", ReadRate.ToString(CultureInfo.InvariantCulture), // Send at real-time speed, on one clock for the whole stream
                     "-f", "mpegts",                         // Input is MPEG-TS
                     "-i", "pipe:0",                         // Read it from standard input, written by the feeders
@@ -241,12 +270,17 @@ public class Livestream
         if (await GetDurationAsync(video, ct) is not { } duration)
             return null;
 
+        // A link's end is taken from its header: YouTube can take longer to send the last seconds than
+        // the video before it plays.
+        var isLink = YtDlp.IsWebAddress(video);
+
         // Long videos: only the first 100 packets and the last 10 seconds, so they stay quick to inspect.
         // Two separate calls, because several ranges in one call aren't read on every system.
         var tail = Math.Max(0, duration.TotalSeconds - 10).ToString("F3", CultureInfo.InvariantCulture);
-        string[][] ranges = duration.TotalSeconds <= readWholeUpTo
-            ? [[]]
-            : [["-read_intervals", "%+#100"], ["-read_intervals", $"{tail}%"]];
+        string[] start = ["-read_intervals", "%+#100"];
+        string[][] ranges = isLink ? [start]
+            : duration.TotalSeconds <= readWholeUpTo ? [[]]
+            : [start, ["-read_intervals", $"{tail}%"]];
 
         var output = string.Concat(await Task.WhenAll(ranges.Select(range => ProbePacketsAsync(video, range, ct))));
 
@@ -278,7 +312,7 @@ public class Livestream
             .GroupBy(span => kinds[span.Key], span => span.Value)
             .ToDictionary(
                 group => group.Key,
-                group => (TimeSpan.FromSeconds(group.Min(s => s.Start)), TimeSpan.FromSeconds(group.Max(s => s.End))));
+                group => (TimeSpan.FromSeconds(group.Min(s => s.Start)), TimeSpan.FromSeconds(group.Max(s => isLink ? Math.Max(s.End, duration.TotalSeconds) : s.End))));
 
         return streams.Count > 0 ? new Timeline(streams) : null;
     }
@@ -417,7 +451,7 @@ public class Livestream
     public StreamStatistics GetStatistics()
     {
         var (frameRate, bitrateKbps, droppedFrames) = currentSession?.LatestProgress ?? (null, null, null);
-        var (cpuPercent, ramBytes) = MeasureCpuAndRam(OwnAndFfmpegProcessIds());
+        var (cpuPercent, ramBytes) = MeasureCpuAndRam(OwnAndFfmpegProcessIds(), processorTimes);
 
         return new StreamStatistics(
             bitrateKbps,
@@ -433,6 +467,18 @@ public class Livestream
     /// while the stream isn't running.
     /// </summary>
     public (string Video, TimeSpan Position)? NowPlaying => currentSession?.OnAir;
+
+    /// <summary>What the stream is doing right now.</summary>
+    public StreamState State => !running ? StreamState.Stopped : currentSession?.State switch
+    {
+        null when !restarting => StreamState.Connecting,
+        null => StreamState.Reconnecting,
+        StreamState.Connecting when restarting => StreamState.Reconnecting,
+        { } state => state,
+    };
+
+    /// <summary>Whether a video streamed from YouTube is arriving slower than it is sent, so the stream falls behind.</summary>
+    public bool IsDownloadTooSlow => feeding is { } video && YtDlp.IsWebAddress(video) && currentSession?.IsStarved is true;
 
     /// <summary>
     /// Ends the video on air early and goes on with the next one; the stream stays connected and
@@ -450,35 +496,43 @@ public class Livestream
                 yield return process.Id;
     }
 
+    /// <summary>Each process's processor time at the last measurement, so the next one covers the time since.</summary>
+    private readonly Dictionary<int, (TimeSpan Used, long At)> processorTimes = [];
+
     /// <summary>
-    /// The processes' share of the machine's CPU — each one's processor time over its lifetime, over
-    /// every core — and their RAM use. Processes that are gone, or go while being measured, are just
-    /// left out.
+    /// The processes' share of the machine's CPU, over every core, since the last measurement kept in
+    /// <paramref name="last"/>, or since a process began when it is new; and their RAM use. Processes
+    /// that are gone, or go while being measured, are just left out.
     /// </summary>
-    internal static (double? CpuPercent, long? RamBytes) MeasureCpuAndRam(IEnumerable<int> processIds)
+    internal static (double? CpuPercent, long? RamBytes) MeasureCpuAndRam(IEnumerable<int> processIds, Dictionary<int, (TimeSpan Used, long At)> last)
     {
         double? cpuPercent = null;
         long? ramBytes = null;
 
-        foreach (var processId in processIds)
+        lock (last)
         {
-            Process? process = null;
-            try
-            {
-                process = Process.GetProcessById(processId);
-                var age = DateTime.Now - process.StartTime;
-                if (age > TimeSpan.Zero)
-                    cpuPercent = (cpuPercent ?? 0) + process.TotalProcessorTime.TotalSeconds / age.TotalSeconds / Environment.ProcessorCount * 100;
-                ramBytes = (ramBytes ?? 0) + process.WorkingSet64;
-            }
-            catch (SystemException)
-            {
-                // The process is gone, or went while being measured.
-            }
-            finally
-            {
-                process?.Dispose();
-            }
+            var seen = new HashSet<int>();
+            foreach (var processId in processIds)
+                try
+                {
+                    using var process = Process.GetProcessById(processId);
+                    var used = process.TotalProcessorTime;
+                    var (before, elapsed) = last.TryGetValue(processId, out var earlier)
+                        ? (earlier.Used, Stopwatch.GetElapsedTime(earlier.At))
+                        : (TimeSpan.Zero, DateTime.Now - process.StartTime);
+                    if (elapsed > TimeSpan.Zero)
+                        cpuPercent = (cpuPercent ?? 0) + Math.Max(0, (used - before) / elapsed) / Environment.ProcessorCount * 100;
+                    ramBytes = (ramBytes ?? 0) + process.WorkingSet64;
+                    last[processId] = (used, Stopwatch.GetTimestamp());
+                    seen.Add(processId);
+                }
+                catch (SystemException)
+                {
+                    // The process is gone, or went while being measured.
+                }
+
+            foreach (var gone in last.Keys.Except(seen).ToList())
+                last.Remove(gone);
         }
 
         return (cpuPercent, ramBytes);
@@ -507,6 +561,8 @@ public class Livestream
                 // After a restart, skip ahead to the video that was playing.
                 if (resume is not null && video != resume.Video)
                     continue;
+
+                feeding = video;
 
                 // A YouTube link plays from the links yt-dlp gives for it now; a file plays itself.
                 // A streamed video was likely got ready while the one before played: looking it up
@@ -559,7 +615,7 @@ public class Livestream
                 var skipped = false;
                 try
                 {
-                    await PlayAsync(video, inputs, offset, seek, sender, written, ct, cut.Token);
+                    await PlayAsync(video, inputs, offset, seek, sender, session, written, ct, cut.Token);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -569,6 +625,7 @@ public class Livestream
                 finally
                 {
                     skipping = null;
+                    session.Preparing();
                 }
 
                 // ffmpeg moves a cut so its earliest timestamp is zero. Where decoding starts before zero (B-frames),
@@ -811,7 +868,7 @@ public class Livestream
         }
     }
 
-    private async Task PlayAsync(string video, IReadOnlyList<string> inputs, TimeSpan offset, TimeSpan seek, Stream sender, FeederProgress written, CancellationToken ct, CancellationToken skip)
+    private async Task PlayAsync(string video, IReadOnlyList<string> inputs, TimeSpan offset, TimeSpan seek, Stream sender, Session session, FeederProgress written, CancellationToken ct, CancellationToken skip)
     {
         if (seek > TimeSpan.Zero)
             Info("Playing {Video} at {Offset:hh\\:mm\\:ss}, from {Position:hh\\:mm\\:ss\\.ff}", video, offset, seek);
@@ -838,7 +895,7 @@ public class Livestream
                 "-stats_period", FeederProgress.Every.TotalSeconds.ToString(CultureInfo.InvariantCulture), // Often, so a skip knows where it cut
                 "pipe:1",                                   // Write to standard output, read by the sender
             ])
-            .WithStandardOutputPipe(PipeTarget.ToStream(sender))
+            .WithStandardOutputPipe(PipeTarget.Create((output, stop) => PassOnAsync(output, sender, session, stop)))
             .WithStandardErrorPipe(PipeTarget.ToDelegate(line =>
             {
                 if (!written.Read(line))
@@ -849,5 +906,24 @@ public class Livestream
 
         if (result.ExitCode != 0)
             Warn("Feeder for {Video} exited with code {ExitCode}: {Errors}", video, result.ExitCode, errors.ToString().Trim());
+    }
+
+    /// <summary>Passes a feeder's output on to the sender, noting how long the sender takes to have room for it.</summary>
+    private static async Task PassOnAsync(Stream output, Stream sender, Session session, CancellationToken ct)
+    {
+        var buffer = new byte[64 * 1024];
+        while (await output.ReadAsync(buffer, ct) is > 0 and var count)
+        {
+            session.Waiting();
+            try
+            {
+                await sender.WriteAsync(buffer.AsMemory(0, count), ct);
+                await sender.FlushAsync(ct);
+            }
+            finally
+            {
+                session.Taken();
+            }
+        }
     }
 }

@@ -5,8 +5,8 @@ namespace Streamit.Engine;
 /// been sent yet, or where the system doesn't say.
 /// </summary>
 public sealed record StreamStatistics(
-    double? BitrateKbps,    // Of what the sender sends out, from its progress output
-    double? FrameRate,      // Frames per second the sender puts out, from its progress output
+    double? BitrateKbps,    // Of what the sender sent out over the last few seconds
+    double? FrameRate,      // Frames per second the sender put out over the last few seconds
     int? DroppedFrames,     // Frames the sender has dropped so far
     VideoSize? Resolution,  // The size the video is sent at
     double? CpuPercent,     // Streamit's and its ffmpeg processes' share of the machine's CPU
