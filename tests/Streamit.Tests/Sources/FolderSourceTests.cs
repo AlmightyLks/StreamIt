@@ -190,6 +190,7 @@ public sealed class FolderSourceTests : IDisposable
         await changed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CancellationToken);
 
         (await source.GetNextVideoAsync(b)).ShouldBe(c);
+        (await source.GetNextVideoAsync(b)).ShouldBe(c, "Asked again, as a status request does");
     }
 
     [TestMethod]

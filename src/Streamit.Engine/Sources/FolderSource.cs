@@ -28,6 +28,9 @@ public sealed class FolderSource(string path) : LivestreamSource, IDisposable
     /// <summary>This pass's listing, so one pass plays one snapshot of the folder.</summary>
     private string[] pass = [];
 
+    /// <summary>A video of this pass found deleted, so asking again what follows it gives the same answer.</summary>
+    private string? gone;
+
     /// <summary>Whether the folder changed since this pass's listing was read.</summary>
     private volatile bool changed;
 
@@ -100,11 +103,12 @@ public sealed class FolderSource(string path) : LivestreamSource, IDisposable
 
         // A new pass reads the folder again, and so does a change seen while watching, so new files
         // that sort after the one on air still play this pass.
-        var known = previous is not null && pass.Contains(previous, StringComparer.Ordinal);
+        var known = previous is not null && (previous == gone || pass.Contains(previous, StringComparer.Ordinal));
         if (previous is null || changed || !known)
         {
             changed = false;
             pass = await GetVideosAsync(cancellationToken).ToArrayAsync(cancellationToken);
+            gone = known && !pass.Contains(previous, StringComparer.Ordinal) ? previous : null;
         }
 
         if (previous is null)
