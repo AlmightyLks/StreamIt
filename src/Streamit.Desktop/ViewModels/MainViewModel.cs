@@ -5,6 +5,7 @@ using Serilog.Events;
 using Streamit.Desktop.Services;
 using Streamit.Engine;
 using Streamit.Engine.Destinations;
+using Streamit.Engine.Twitch;
 
 namespace Streamit.Desktop.ViewModels;
 
@@ -21,6 +22,7 @@ public partial class MainViewModel : ViewModelBase
     private CancellationTokenSource? _streamCancellation;
     private Task? _streamTask;
     private bool _streamingCopies;
+    private TwitchChannelUpdater? _twitch;
 
     public MainViewModel(AppSettings? settings = null)
     {
@@ -44,6 +46,7 @@ public partial class MainViewModel : ViewModelBase
         Live.ExcludeRequested += (_, video) => Setup.ExcludeVideo(video);
         Live.OriginalOf = Setup.OriginalOf;
         PlayHistory.Changed += Setup.ShowHistory;
+        Setup.Twitch.Changed += (_, _) => _twitch?.SettingsChanged(Setup.Twitch.Settings(Setup.Sources));
 
         _ = DetectEncoderAsync();
     }
@@ -131,6 +134,14 @@ public partial class MainViewModel : ViewModelBase
             };
 
             Live.Attach(livestream, request.Playlist, Name(request.Destination), request.Destination is StreamDestination.Twitch);
+            if (request.Destination is StreamDestination.Twitch && Setup.Twitch is { Auth: { } auth, Client: { } client })
+            {
+                // Started even with nothing to follow, so turning the title or category on while live takes effect.
+                _twitch = new TwitchChannelUpdater(auth, client, Setup.Twitch.Settings(Setup.Sources), Setup.DescribeAsync, WriteEntry,
+                    signInHint: "Sign in on the setup page.");
+                livestream.OnAirChanged += _twitch.OnAir;
+                Live.Twitch = _twitch;
+            }
             _streamCancellation = new CancellationTokenSource();
             _streamTask = livestream.StartAsync(request.Resume, _streamCancellation.Token);
             _streamingCopies = request.Converted;
@@ -182,6 +193,11 @@ public partial class MainViewModel : ViewModelBase
 
         _streamCancellation = null;
         _streamTask = null;
+        if (_twitch is { } twitch)
+        {
+            _twitch = null;
+            await twitch.DisposeAsync();
+        }
         Live.Detach();
         PlayHistory.Save();
         Setup.ShowHistory();

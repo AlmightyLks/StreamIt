@@ -52,6 +52,12 @@
                                 </StackPanel>
                                 <CheckBox Content="Auto-update" FontSize="12" MinWidth="0" Margin="8,0,0,0" IsChecked="{Binding AutoUpdate}"
                                           ToolTip.Tip="{Binding AutoUpdateTip}" />
+                                <Button Classes="quiet" Padding="6" VerticalAlignment="Center" ToolTip.Tip="The Twitch category this source's videos get"
+                                        IsVisible="{Binding $parent[ItemsControl].((vm:SetupViewModel)DataContext).ShowsCategories}"
+                                        Command="{Binding $parent[ItemsControl].((vm:SetupViewModel)DataContext).SetSourceCategoryCommand}"
+                                        CommandParameter="{Binding}">
+                                    <TextBlock FontSize="12" Text="{Binding TwitchCategoryText}" VerticalAlignment="Center" />
+                                </Button>
                                 <Button Classes="quiet" Padding="6" VerticalAlignment="Center" ToolTip.Tip="Look for new videos in this source now"
                                         IsEnabled="{Binding CanUpdate}"
                                         Command="{Binding $parent[ItemsControl].((vm:SetupViewModel)DataContext).UpdateSourceCommand}"
@@ -102,7 +108,18 @@
                 </ListBox.ItemsPanel>
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:VideoItemViewModel">
-                        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Background="Transparent">
+                            <Grid.ContextMenu>
+                                <ContextMenu IsVisible="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).ShowsCategories}">
+                                    <MenuItem Header="Set Twitch category…"
+                                              Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).SetVideoCategoryCommand}"
+                                              CommandParameter="{Binding}" />
+                                    <MenuItem Header="Use the source's category"
+                                              IsEnabled="{Binding TwitchCategoryText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                              Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).UseSourceCategoryCommand}"
+                                              CommandParameter="{Binding}" />
+                                </ContextMenu>
+                            </Grid.ContextMenu>
                             <PathIcon Classes="grip" VerticalAlignment="Center" Cursor="SizeAll" />
                             <Border Grid.Column="1" Width="96" Height="54" CornerRadius="8" ClipToBounds="True"
                                     Background="{StaticResource BackdropBrush}" VerticalAlignment="Center" Margin="10,0,0,0">
@@ -110,7 +127,17 @@
                             </Border>
                             <StackPanel Grid.Column="2" Margin="14,0,0,0" VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Classes="secondary" FontSize="12" Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" />
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <TextBlock Classes="secondary" FontSize="12" Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="secondary" FontSize="12" Text="{Binding TwitchCategoryText}" TextTrimming="CharacterEllipsis">
+                                        <TextBlock.IsVisible>
+                                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                                <Binding Path="$parent[ListBox].((vm:SetupViewModel)DataContext).ShowsCategories" />
+                                                <Binding Path="TwitchCategoryText" Converter="{x:Static ObjectConverters.IsNotNull}" />
+                                            </MultiBinding>
+                                        </TextBlock.IsVisible>
+                                    </TextBlock>
+                                </StackPanel>
                             </StackPanel>
                             <TextBlock Grid.Column="3" Classes="secondary" Text="{Binding StateText}" Margin="14,0" VerticalAlignment="Center" />
                             <Button Grid.Column="4" Classes="quiet" Padding="8" VerticalAlignment="Center"
@@ -251,6 +278,40 @@
                             <TextBlock Classes="secondary"
                                        Text="Plays over UDP on port 1234. Watch it in VLC: Media, Open Network Stream, udp://@:1234"
                                        IsVisible="{Binding !NeedsKey}" />
+                        </StackPanel>
+
+                        <!-- The stream's title and category on Twitch, following each video. -->
+                        <StackPanel Spacing="10" IsVisible="{Binding $parent[UserControl].((vm:SetupViewModel)DataContext).ShowsTwitch}"
+                                    DataContext="{Binding Twitch}" x:DataType="vm:TwitchViewModel">
+                            <TextBlock Classes="label" Text="Twitch channel" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding NoClientId}" IsVisible="{Binding !HasClientId}" />
+                            <StackPanel Spacing="10" IsVisible="{Binding HasClientId}">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                    <TextBlock Text="{Binding SignedInText}" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" Classes="accent compact" Content="Sign in…" Click="SignInToTwitch"
+                                            IsVisible="{Binding !IsSignedIn}" />
+                                    <Button Grid.Column="1" Classes="outline compact" Content="Sign out" Command="{Binding SignOutCommand}"
+                                            IsVisible="{Binding IsSignedIn}" />
+                                </Grid>
+                                <CheckBox Content="Title follows the video on air" IsChecked="{Binding ChangeTitle}" />
+                                <TextBox Text="{Binding TitleTemplate, Delay=800}" IsVisible="{Binding ChangeTitle}" MaxLength="200"
+                                         ToolTip.Tip="{}{video} is the video's name, {source} its source's; cut to Twitch's 140 characters" />
+                                <CheckBox Content="Category follows the video on air" IsChecked="{Binding ChangeCategory}"
+                                          ToolTip.Tip="A video's own category, else its YouTube game, else its source's, else the fallback" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" IsVisible="{Binding ChangeCategory}">
+                                    <TextBlock Classes="secondary" VerticalAlignment="Center" TextWrapping="Wrap"
+                                               Text="{Binding FallbackName, StringFormat='Fallback: {0}'}" />
+                                    <Button Grid.Column="1" Classes="outline compact" Content="Change…"
+                                            Command="{Binding $parent[UserControl].((vm:SetupViewModel)DataContext).PickFallbackCommand}" />
+                                </Grid>
+                                <CheckBox Content="Use the game YouTube lists for a video" IsChecked="{Binding UseYouTubeGames}"
+                                          IsVisible="{Binding ChangeCategory}"
+                                          ToolTip.Tip="Asks YouTube for each video's game, and puts that ahead of its source's category" />
+                                <TextBlock Classes="secondary" TextWrapping="Wrap" IsVisible="{Binding ChangeCategory}"
+                                           Text="Set a source's category on its card above, and a video's by right-clicking it in the playlist." />
+                                <TextBlock Classes="status" TextWrapping="Wrap" Text="{Binding Problem}"
+                                           IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel Spacing="10">

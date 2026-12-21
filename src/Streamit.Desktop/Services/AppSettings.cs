@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Streamit.Engine.Twitch;
 using Streamit.Engine.YouTube;
 
 namespace Streamit.Desktop.Services;
@@ -31,6 +32,20 @@ public sealed record AppSettings
 
     /// <summary>The yt-dlp program YouTube sources are read with, when picked by hand rather than found on the PATH.</summary>
     public string? YtDlp { get; init; }
+
+    /// <summary>The Twitch title template, with {video} and {source} in it.</summary>
+    public string? TwitchTitle { get; init; }
+    public bool? TwitchChangeTitle { get; init; }
+    public bool? TwitchChangeCategory { get; init; }
+
+    /// <summary>Whether a YouTube video takes the game YouTube lists for it; it does unless turned off.</summary>
+    public bool? TwitchYouTubeGames { get; init; }
+
+    /// <summary>The Twitch category for videos nothing else gives one; Always On when not set.</summary>
+    public TwitchCategory? TwitchFallback { get; init; }
+
+    /// <summary>Videos with a Twitch category of their own; a null category gives the fallback on purpose.</summary>
+    public Dictionary<string, TwitchCategory?>? TwitchVideoCategories { get; init; }
 
     private static readonly string Path = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
@@ -67,7 +82,8 @@ public sealed record AppSettings
 
 /// <summary>
 /// One saved source: its folder, or its YouTube link with how it plays and its title; whether it is
-/// ticked; the videos excluded from it; and whether it updates by itself, which it does unless turned off.
+/// ticked; the videos excluded from it; whether it updates by itself, which it does unless turned off;
+/// and the Twitch category its videos get, the fallback when null.
 /// </summary>
 public sealed record SavedSource(
     string? Folder,
@@ -77,7 +93,8 @@ public sealed record SavedSource(
     [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeMode>))] YouTubeMode? Mode = null,
     string? Title = null,
     [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeTabs>))] YouTubeTabs? Tabs = null,
-    bool? AutoUpdate = null);
+    bool? AutoUpdate = null,
+    TwitchCategory? TwitchCategory = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(AppSettings))]

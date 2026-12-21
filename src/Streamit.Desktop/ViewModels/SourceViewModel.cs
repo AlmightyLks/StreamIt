@@ -2,6 +2,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Streamit.Desktop.Services;
 using Streamit.Engine.Sources;
+using Streamit.Engine.Twitch;
 using Streamit.Engine.YouTube;
 
 namespace Streamit.Desktop.ViewModels;
@@ -106,6 +107,13 @@ public partial class SourceViewModel : ViewModelBase, IDisposable
     /// <summary>Whether its videos are in the playlist.</summary>
     [ObservableProperty]
     private bool _isEnabled;
+
+    /// <summary>The Twitch category its videos get; null for the fallback.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TwitchCategoryText))]
+    private TwitchCategory? _twitchCategory;
+
+    public string TwitchCategoryText => TwitchCategory?.Name ?? "Fallback category";
 
     /// <summary>Every video it has, excluded ones too, as last listed.</summary>
     public IReadOnlyList<string> Videos { get; private set; } = [];

@@ -38,11 +38,23 @@ public sealed class Keychain
     }
 
     /// <summary>The saved key for a platform, or null when none is saved.</summary>
-    public async Task<string?> GetAsync(string platform, CancellationToken cancellationToken = default)
+    public Task<string?> GetAsync(string platform, CancellationToken cancellationToken = default) =>
+        GetSecretAsync(KeyName(platform), cancellationToken);
+
+    /// <summary>Saves the key for a platform, or keeps it for the session when there is no store.</summary>
+    public Task SetAsync(string platform, string key, CancellationToken cancellationToken = default) =>
+        SetSecretAsync(KeyName(platform), key, cancellationToken);
+
+    /// <summary>Forgets the key for a platform, when one is saved.</summary>
+    public Task DeleteAsync(string platform, CancellationToken cancellationToken = default) =>
+        DeleteSecretAsync(KeyName(platform), cancellationToken);
+
+    /// <summary>A saved secret by its name, or null when none is saved.</summary>
+    public async Task<string?> GetSecretAsync(string name, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await _store.GetAsync(Key(platform), cancellationToken);
+            return await _store.GetAsync(Entry(name), cancellationToken);
         }
         catch (LatchkeyException)
         {
@@ -50,12 +62,12 @@ public sealed class Keychain
         }
     }
 
-    /// <summary>Saves the key for a platform, or keeps it for the session when there is no store.</summary>
-    public async Task SetAsync(string platform, string key, CancellationToken cancellationToken = default)
+    /// <summary>Saves a secret by its name, or keeps it for the session when there is no store.</summary>
+    public async Task SetSecretAsync(string name, string secret, CancellationToken cancellationToken = default)
     {
         try
         {
-            await _store.SetAsync(Key(platform), key, cancellationToken);
+            await _store.SetAsync(Entry(name), secret, cancellationToken);
         }
         catch (LatchkeyException)
         {
@@ -63,17 +75,19 @@ public sealed class Keychain
         }
     }
 
-    /// <summary>Forgets the key for a platform, when one is saved.</summary>
-    public async Task DeleteAsync(string platform, CancellationToken cancellationToken = default)
+    /// <summary>Forgets a secret by its name, when one is saved.</summary>
+    public async Task DeleteSecretAsync(string name, CancellationToken cancellationToken = default)
     {
         try
         {
-            await _store.DeleteAsync(Key(platform), cancellationToken);
+            await _store.DeleteAsync(Entry(name), cancellationToken);
         }
         catch (LatchkeyException)
         {
         }
     }
 
-    private static string Key(string platform) => $"{ServiceName}.{platform}.stream-key";
+    private static string KeyName(string platform) => $"{platform}.stream-key";
+
+    private static string Entry(string name) => $"{ServiceName}.{name}";
 }

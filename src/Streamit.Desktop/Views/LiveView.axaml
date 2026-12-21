@@ -167,6 +167,19 @@
                         </Grid>
                     </Border>
 
+                    <Border Classes="tile" IsVisible="{Binding IsTwitch}">
+                        <StackPanel Spacing="4">
+                            <TextBlock Classes="label" Text="Twitch channel" />
+                            <TextBlock Text="{Binding TwitchChannel, Mode=OneWay}" TextWrapping="Wrap" IsVisible="{Binding HasTwitchChannel}" />
+                            <TextBlock Classes="secondary" Text="Title and category as set on Twitch" IsVisible="{Binding !HasTwitchChannel}" />
+                            <StackPanel Orientation="Horizontal" Spacing="6"
+                                        IsVisible="{Binding TwitchProblem, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                <PathIcon Width="14" Height="14" Data="{StaticResource WarningIcon}" Foreground="{StaticResource WarningBrush}" />
+                                <TextBlock Text="{Binding TwitchProblem, Mode=OneWay}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <Border Classes="tile" Background="{StaticResource AccentMutedBrush}" IsVisible="{Binding IsTwitch}">
                         <TextBlock Classes="secondary" Foreground="{StaticResource TextPrimaryBrush}"
                                    Text="If this stream is a rerun, mark it as one in your Twitch dashboard." />

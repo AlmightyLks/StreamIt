@@ -31,6 +31,15 @@ public partial class SetupView : UserControl
 
     private SetupViewModel Model => (SetupViewModel)DataContext!;
 
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (DataContext is SetupViewModel setup)
+            setup.PickCategory = (heading, offersFallback) => TopLevel.GetTopLevel(this) is Window owner
+                ? CategoryPickerWindow.ShowAsync(owner, setup.Twitch, heading, offersFallback)
+                : Task.FromResult<CategoryChoice?>(null);
+    }
+
     private async void AddFolders(object? sender, RoutedEventArgs args)
     {
         if (TopLevel.GetTopLevel(this) is not { } top)
@@ -44,6 +53,12 @@ public partial class SetupView : UserControl
 
         foreach (var folder in folders)
             await Model.AddSourceAsync(folder.Path.LocalPath);
+    }
+
+    private async void SignInToTwitch(object? sender, RoutedEventArgs args)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+            await TwitchSignInWindow.ShowAsync(owner, Model.Twitch);
     }
 
     private async void AddYouTube(object? sender, RoutedEventArgs args)

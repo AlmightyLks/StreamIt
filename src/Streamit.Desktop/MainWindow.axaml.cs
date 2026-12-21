@@ -70,6 +70,7 @@ public partial class MainWindow : Window
 
         // Sources are saved as soon as they change, not only on close, so a crash doesn't lose them.
         vm.Setup.SourcesChanged += (_, _) => SaveSettings();
+        vm.Setup.Twitch.Changed += (_, _) => SaveSettings();
         live.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is not nameof(LiveViewModel.Health))

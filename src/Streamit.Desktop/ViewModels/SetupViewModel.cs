@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using Streamit.Desktop.Services;
 using Streamit.Engine;
 using Streamit.Engine.Sources;
+using Streamit.Engine.Twitch;
 using Streamit.Engine.YouTube;
 
 namespace Streamit.Desktop.ViewModels;
@@ -75,6 +76,12 @@ public partial class SetupViewModel : ViewModelBase
     {
         _keychain = keychain;
         KeychainProblem = keychain.Problem;
+        Twitch = new TwitchViewModel(keychain);
+        Twitch.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(TwitchViewModel.ChangeCategory))
+                OnPropertyChanged(nameof(ShowsCategories));
+        };
         Apply(settings);
         ShowHistory();
 
@@ -172,6 +179,7 @@ public partial class SetupViewModel : ViewModelBase
         }
 
         YtDlpPath = settings.YtDlp;
+        Twitch.Apply(settings);
         Volume = Math.Clamp(settings.Volume ?? Volume, 0, 100);
         ConvertAhead = settings.ConvertAhead ?? ConvertAhead;
         Resume = settings.Resume ?? Resume;
@@ -190,9 +198,10 @@ public partial class SetupViewModel : ViewModelBase
             {
                 if (saved is { YouTube: { } url, Mode: { } mode })
                     await AddYouTubeSourceAsync(url, mode, saved.Title ?? url, saved.Enabled, saved.Excluded, save: false,
-                        tabs: saved.Tabs ?? YouTubeTabs.Videos, autoUpdate: saved.AutoUpdate ?? true);
+                        tabs: saved.Tabs ?? YouTubeTabs.Videos, autoUpdate: saved.AutoUpdate ?? true, twitchCategory: saved.TwitchCategory);
                 else if (saved.Folder is { } savedFolder)
-                    await AddSourceAsync(savedFolder, saved.Enabled, saved.Excluded, save: false, autoUpdate: saved.AutoUpdate ?? true);
+                    await AddSourceAsync(savedFolder, saved.Enabled, saved.Excluded, save: false, autoUpdate: saved.AutoUpdate ?? true,
+                        twitchCategory: saved.TwitchCategory);
             }
 
             if (settings.Sources is null && settings.Folder is { } folder && Directory.Exists(folder))
@@ -244,12 +253,14 @@ public partial class SetupViewModel : ViewModelBase
             bitrateKbps = int.TryParse(BitrateText, out var bitrate) && bitrate > 0 ? bitrate : null;
         }
 
-        return new AppSettings
+        return Twitch.Capture(new AppSettings
         {
             Destination = Destination.ToString(),
             Sources = [.. Sources.Select(source => source.IsYouTube
-                ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs, source.AutoUpdate)
-                : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded], AutoUpdate: source.AutoUpdate))],
+                ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs, source.AutoUpdate,
+                    source.TwitchCategory)
+                : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded], AutoUpdate: source.AutoUpdate,
+                    TwitchCategory: source.TwitchCategory))],
             SendUnchanged = unchanged,
             Resolution = resolution,
             CustomResolution = customResolution,
@@ -259,7 +270,7 @@ public partial class SetupViewModel : ViewModelBase
             Resume = Resume,
             ConvertAhead = ConvertAhead,
             YtDlp = YtDlpPath,
-        };
+        });
     }
 
     /// <summary>The yt-dlp program picked by hand; null to use one on the PATH.</summary>
@@ -710,6 +721,88 @@ public partial class SetupViewModel : ViewModelBase
 
     public bool NeedsKey => Destination is not StreamDestination.Local;
 
+    /// <summary>Twitch's sign-in, title and categories.</summary>
+    public TwitchViewModel Twitch { get; }
+
+    /// <summary>Whether the Twitch options show: only when streaming to Twitch.</summary>
+    public bool ShowsTwitch => Destination is StreamDestination.Twitch;
+
+    /// <summary>Whether sources and videos show their Twitch categories.</summary>
+    public bool ShowsCategories => ShowsTwitch && Twitch.ChangeCategory;
+
+    /// <summary>
+    /// Asks for a Twitch category: gets what it is for and whether "the fallback" is a choice; gives
+    /// the choice, or null when cancelled.
+    /// </summary>
+    public Func<string, bool, Task<CategoryChoice?>>? PickCategory { get; set; }
+
+    [RelayCommand]
+    private async Task PickFallbackAsync()
+    {
+        if (PickCategory is { } pick && await pick("Twitch category for videos nothing else gives one", false) is { Category: { } category })
+            Twitch.Fallback = category;
+    }
+
+    [RelayCommand]
+    private async Task SetSourceCategoryAsync(SourceViewModel source)
+    {
+        if (PickCategory is not { } pick || await pick($"Twitch category for {source.Name}", true) is not { } choice)
+            return;
+
+        source.TwitchCategory = choice.Category;
+        Twitch.CategoriesChanged();
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private async Task SetVideoCategoryAsync(VideoItemViewModel video)
+    {
+        if (PickCategory is not { } pick || await pick($"Twitch category for {video.Name}", true) is not { } choice)
+            return;
+
+        Twitch.VideoCategories[video.Path] = choice.Category;
+        ShowCategory(video);
+        Twitch.CategoriesChanged();
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void UseSourceCategory(VideoItemViewModel video)
+    {
+        if (!Twitch.VideoCategories.Remove(video.Path))
+            return;
+
+        ShowCategory(video);
+        Twitch.CategoriesChanged();
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ShowCategory(VideoItemViewModel video) =>
+        video.TwitchCategoryText = Twitch.VideoCategories.TryGetValue(video.Path, out var own)
+            ? $"Twitch: {own?.Name ?? $"fallback ({Twitch.FallbackName})"}"
+            : null;
+
+    private readonly YouTubeGames _youTubeGames = new(new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
+
+    /// <summary>
+    /// What Twitch is told about a video the stream plays: its name, its source, and when asked, its YouTube game.
+    /// A converted copy stands for its original.
+    /// </summary>
+    public async Task<VideoInfo> DescribeAsync(string video, bool withGame, CancellationToken ct)
+    {
+        var (info, youTubeId) = await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var original = OriginalOf(video);
+            var source = Videos.FirstOrDefault(item => item.Path == original)?.Source;
+            var streamed = VideoNames.YouTubeVideoOf(original);
+            var name = streamed?.Title ?? (YtDlp.IsWebAddress(original) ? original : Path.GetFileNameWithoutExtension(VideoNames.Of(original)));
+            var id = streamed?.Id ?? (source is { IsYouTube: true } ? VideoNames.YouTubeIdOf(original) : null);
+            return (new VideoInfo(original, name, source?.Key, source?.Name), id);
+        });
+
+        return withGame && youTubeId is not null ? info with { YouTubeGame = await _youTubeGames.GetAsync(youTubeId, ct) } : info;
+    }
+
     /// <summary>The Go live button's words, naming where the stream goes.</summary>
     public string GoLiveText => Destination switch
     {
@@ -721,6 +814,8 @@ public partial class SetupViewModel : ViewModelBase
     partial void OnDestinationChanged(StreamDestination value)
     {
         OnPropertyChanged(nameof(NeedsKey));
+        OnPropertyChanged(nameof(ShowsTwitch));
+        OnPropertyChanged(nameof(ShowsCategories));
         OnPropertyChanged(nameof(GoLiveText));
         _ = LoadKeyAsync();
     }
@@ -739,16 +834,17 @@ public partial class SetupViewModel : ViewModelBase
     /// A folder already among the sources is left as it is.
     /// </summary>
     public Task AddSourceAsync(string folder, bool isEnabled = true, IEnumerable<string>? excluded = null, bool save = true,
-        bool autoUpdate = true) =>
-        AddAsync(new SourceViewModel(folder, isEnabled, excluded) { AutoUpdate = autoUpdate }, save);
+        bool autoUpdate = true, TwitchCategory? twitchCategory = null) =>
+        AddAsync(new SourceViewModel(folder, isEnabled, excluded) { AutoUpdate = autoUpdate, TwitchCategory = twitchCategory }, save);
 
     /// <summary>
     /// Adds a YouTube channel or playlist as a source, ticked unless saved otherwise. A downloaded one
     /// starts downloading what it doesn't have yet; a streamed one is read now and again later.
     /// </summary>
     public Task AddYouTubeSourceAsync(string url, YouTubeMode mode, string title, bool isEnabled = true, IEnumerable<string>? excluded = null,
-        bool save = true, YouTubeTabs tabs = YouTubeTabs.Videos, bool autoUpdate = true) =>
-        AddAsync(new SourceViewModel(url, mode, title, FindYtDlp() ?? new YtDlp(), DiskUsage.YouTubeFolder, isEnabled, excluded, tabs) { AutoUpdate = autoUpdate }, save);
+        bool save = true, YouTubeTabs tabs = YouTubeTabs.Videos, bool autoUpdate = true, TwitchCategory? twitchCategory = null) =>
+        AddAsync(new SourceViewModel(url, mode, title, FindYtDlp() ?? new YtDlp(), DiskUsage.YouTubeFolder, isEnabled, excluded, tabs)
+            { AutoUpdate = autoUpdate, TwitchCategory = twitchCategory }, save);
 
     /// <summary>
     /// Adds a source and watches it for new videos; one already among the sources is left as it is.
@@ -940,6 +1036,7 @@ public partial class SetupViewModel : ViewModelBase
 
     private void Add(VideoItemViewModel video)
     {
+        ShowCategory(video);
         Videos.Add(video);
         _ = video.LoadThumbnailAsync(CancellationToken.None);
     }

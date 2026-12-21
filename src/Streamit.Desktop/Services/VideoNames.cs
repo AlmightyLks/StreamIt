@@ -34,10 +34,14 @@ public static partial class VideoNames
         return Downloaded().Match(name) is { Success: true } match ? match.Groups["title"].Value : name;
     }
 
+    /// <summary>The YouTube id of a downloaded video, from its file name; null for any other file.</summary>
+    public static string? YouTubeIdOf(string file) =>
+        Downloaded().Match(Path.GetFileName(file)) is { Success: true } match ? match.Groups["id"].Value : null;
+
     /// <summary>How long a video streamed from YouTube is, as its source listed it.</summary>
     public static TimeSpan? DurationOf(string video) => Streamed.GetValueOrDefault(video)?.Duration;
 
     // "2024-05-01 Title [dQw4w9WgXcQ].mp4" or "0012 Title [dQw4w9WgXcQ].mp4", as the downloader names them.
-    [GeneratedRegex(@"^(\d{4}-\d{2}-\d{2}|\d{4}) (?<title>.+) \[[\w-]{11}\]\.mp4$")]
+    [GeneratedRegex(@"^(\d{4}-\d{2}-\d{2}|\d{4}) (?<title>.+) \[(?<id>[\w-]{11})\]\.mp4$")]
     private static partial Regex Downloaded();
 }

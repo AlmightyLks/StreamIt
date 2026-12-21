@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Streamit.Desktop.Services;
 using Streamit.Engine;
+using Streamit.Engine.Twitch;
 using Streamit.Engine.Sources;
 
 namespace Streamit.Desktop.ViewModels;
@@ -111,6 +112,20 @@ public partial class LiveViewModel : ViewModelBase
     [ObservableProperty]
     private string _ram = "—";
 
+    /// <summary>Keeps the Twitch title and category following the video on air; null when nothing follows it.</summary>
+    public TwitchChannelUpdater? Twitch { get; set; }
+
+    /// <summary>The Twitch title and category last set, as "title · category".</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTwitchChannel))]
+    private string? _twitchChannel;
+
+    public bool HasTwitchChannel => TwitchChannel is not null;
+
+    /// <summary>Why the Twitch title or category isn't following the video, when it isn't.</summary>
+    [ObservableProperty]
+    private string? _twitchProblem;
+
     /// <summary>The queue as it is now, with the video on air and the next one marked.</summary>
     public ObservableCollection<VideoItemViewModel> Queue { get; } = [];
 
@@ -142,6 +157,9 @@ public partial class LiveViewModel : ViewModelBase
     {
         _timer.Stop();
         _livestream = null;
+        Twitch = null;
+        TwitchChannel = null;
+        TwitchProblem = null;
         _playlist = null;
         Preview = null;
         NowPlaying = null;
@@ -260,7 +278,10 @@ public partial class LiveViewModel : ViewModelBase
 
         var everySecond = _ticks++ % TicksPerSecond == 0;
         if (everySecond)
+        {
             _ = UpdateNumbersAsync(livestream);
+            UpdateTwitch();
+        }
 
         try
         {
@@ -271,6 +292,14 @@ public partial class LiveViewModel : ViewModelBase
         {
             // One missed update, such as a history that could not be saved, is not worth stopping over.
         }
+    }
+
+    private void UpdateTwitch()
+    {
+        var last = Twitch?.Last;
+        string[] parts = [.. new[] { last?.Title, last?.Category?.Name }.OfType<string>()];
+        TwitchChannel = parts.Length > 0 ? string.Join(" · ", parts) : null;
+        TwitchProblem = last?.Problem;
     }
 
     private void UpdateStatus(Livestream livestream)

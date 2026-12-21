@@ -41,6 +41,10 @@ public partial class VideoItemViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isOnAir;
 
+    /// <summary>Its own Twitch category, shown in its row; null when it takes its source's.</summary>
+    [ObservableProperty]
+    private string? _twitchCategoryText;
+
     [ObservableProperty]
     private bool _isNext;
 
