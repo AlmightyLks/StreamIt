@@ -221,6 +221,35 @@ public partial class SetupViewModel : ViewModelBase
         SourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Creates a copy of the current profile under a new name, and switches to it.</summary>
+    [RelayCommand]
+    private async Task CloneProfileAsync()
+    {
+        if (IsLive || Profiles is not { } store || PromptForName is not { } prompt)
+            return;
+
+        var name = await prompt("Name the cloned configuration", $"{ActiveProfileName} copy");
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        name = name.Trim();
+        if (store.Find(name) is not null)
+        {
+            Status = $"A configuration named \"{name}\" exists already.";
+            return;
+        }
+
+        SaveActiveProfile();
+        if (store.Find(ActiveProfileName) is not { } current)
+            return;
+
+        store.Upsert(new ConfigProfile(name, current.Settings));
+        store.SetActive(name);
+        store.Save();
+        ProfileNames.Add(name);
+        ActiveProfileName = name;
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Renames the active profile.</summary>
     [RelayCommand]
     private async Task RenameProfileAsync()
