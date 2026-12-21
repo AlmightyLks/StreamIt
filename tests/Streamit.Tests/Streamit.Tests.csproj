@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Streamit.Engine\Streamit.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Streamit.Desktop\Streamit.Desktop.csproj" />
   </ItemGroup>
 
 </Project>
