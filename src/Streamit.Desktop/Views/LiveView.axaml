@@ -45,9 +45,10 @@
         <Grid Grid.Row="1" Margin="24" ColumnDefinitions="3*,2*" ColumnSpacing="24">
 
             <!-- What is on air, and what comes after it -->
-            <Grid RowDefinitions="2*,Auto,*" RowSpacing="14">
-                <Border CornerRadius="12" ClipToBounds="True" Background="{StaticResource BackdropBrush}"
-                        BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1" MinHeight="200">
+            <Grid RowDefinitions="2*,Auto,*">
+                <Border Grid.Row="0" CornerRadius="12" ClipToBounds="True" Background="{StaticResource BackdropBrush}"
+                        BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1" MinHeight="200"
+                        Margin="0,0,0,4">
                     <Panel>
                         <Image Source="{Binding Preview}" Stretch="Uniform" />
                         <TextBlock Classes="secondary" Text="The preview starts when the stream does."
@@ -69,56 +70,63 @@
                     </Panel>
                 </Border>
 
-                <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                        <TextBlock Classes="h2" Text="Queue" />
-                        <TextBlock Classes="secondary" Text="drag to reorder" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <Button Grid.Column="1" Classes="quiet" Content="Shuffle what is left" Command="{Binding ShuffleCommand}" />
-                    <Button Grid.Column="2" Classes="outline" Content="Add videos…" Click="AddVideos" />
-                </Grid>
+                <!-- Drag to give the preview more or less of the vertical space. -->
+                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Height="6"
+                              Background="{StaticResource StrokeBrush}" Margin="0,0,0,4"
+                              ToolTip.Tip="Drag to resize the preview and queue" />
 
-                <ListBox Grid.Row="2" x:Name="QueueList" Classes="playlist" ItemsSource="{Binding Queue}"
-                         IsVisible="{Binding HasQueue}">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <VirtualizingStackPanel />
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:VideoItemViewModel">
-                            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
-                                <PathIcon Classes="grip" VerticalAlignment="Center" Cursor="SizeAll" />
-                                <TextBlock Grid.Column="1" Classes="secondary" FontSize="12" Width="26" TextAlignment="Right"
-                                           Text="{Binding Number}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                                <Border Grid.Column="2" Width="80" Height="45" CornerRadius="6" ClipToBounds="True" Margin="10,0,0,0"
-                                        Background="{StaticResource BackdropBrush}" VerticalAlignment="Center">
-                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}" />
-                                </Border>
-                                <TextBlock Grid.Column="3" Text="{Binding Name}" VerticalAlignment="Center"
-                                           Margin="14,0,0,0" TextTrimming="CharacterEllipsis"
-                                           FontWeight="{Binding IsOnAir, Converter={x:Static conv:BoolToWeightConverter.Instance}}" />
-                                <Panel Grid.Column="4" Margin="12,0" VerticalAlignment="Center">
-                                    <Border Classes="chip" Padding="10,3" Background="{StaticResource DangerMutedBrush}" IsVisible="{Binding IsOnAir}">
-                                        <TextBlock Text="On air" FontSize="12" Foreground="{StaticResource DangerBrush}" />
+                <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="14">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <TextBlock Classes="h2" Text="Queue" />
+                            <TextBlock Classes="secondary" Text="drag to reorder" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="quiet" Content="Shuffle what is left" Command="{Binding ShuffleCommand}" />
+                        <Button Grid.Column="2" Classes="outline" Content="Add videos…" Click="AddVideos" />
+                    </Grid>
+
+                    <ListBox Grid.Row="1" x:Name="QueueList" Classes="playlist" ItemsSource="{Binding Queue}"
+                             IsVisible="{Binding HasQueue}">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:VideoItemViewModel">
+                                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+                                    <PathIcon Classes="grip" VerticalAlignment="Center" Cursor="SizeAll" />
+                                    <TextBlock Grid.Column="1" Classes="secondary" FontSize="12" Width="26" TextAlignment="Right"
+                                               Text="{Binding Number}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    <Border Grid.Column="2" Width="80" Height="45" CornerRadius="6" ClipToBounds="True" Margin="10,0,0,0"
+                                            Background="{StaticResource BackdropBrush}" VerticalAlignment="Center">
+                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}" />
                                     </Border>
-                                    <Border Classes="chip" Padding="10,3" Background="{StaticResource AccentMutedBrush}" IsVisible="{Binding IsNext}">
-                                        <TextBlock Text="Next" FontSize="12" />
-                                    </Border>
-                                </Panel>
-                                <Button Grid.Column="5" Classes="quiet" Padding="8" VerticalAlignment="Center"
-                                        ToolTip.Tip="Exclude from its source; include it again on the setup page"
-                                        IsVisible="{Binding !IsOnAir}"
-                                        Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).RemoveCommand}"
-                                        CommandParameter="{Binding}">
-                                    <PathIcon Width="12" Height="12" Data="{StaticResource CrossIcon}" />
-                                </Button>
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock Grid.Row="2" Classes="secondary" Text="Nothing queued. Add videos, or drop them here."
-                           HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,20,0,0" IsVisible="{Binding !HasQueue}" />
+                                    <TextBlock Grid.Column="3" Text="{Binding Name}" VerticalAlignment="Center"
+                                               Margin="14,0,0,0" TextTrimming="CharacterEllipsis"
+                                               FontWeight="{Binding IsOnAir, Converter={x:Static conv:BoolToWeightConverter.Instance}}" />
+                                    <Panel Grid.Column="4" Margin="12,0" VerticalAlignment="Center">
+                                        <Border Classes="chip" Padding="10,3" Background="{StaticResource DangerMutedBrush}" IsVisible="{Binding IsOnAir}">
+                                            <TextBlock Text="On air" FontSize="12" Foreground="{StaticResource DangerBrush}" />
+                                        </Border>
+                                        <Border Classes="chip" Padding="10,3" Background="{StaticResource AccentMutedBrush}" IsVisible="{Binding IsNext}">
+                                            <TextBlock Text="Next" FontSize="12" />
+                                        </Border>
+                                    </Panel>
+                                    <Button Grid.Column="5" Classes="quiet" Padding="8" VerticalAlignment="Center"
+                                            ToolTip.Tip="Exclude from its source; include it again on the setup page"
+                                            IsVisible="{Binding !IsOnAir}"
+                                            Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).RemoveCommand}"
+                                            CommandParameter="{Binding}">
+                                        <PathIcon Width="12" Height="12" Data="{StaticResource CrossIcon}" />
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Grid.Row="1" Classes="secondary" Text="Nothing queued. Add videos, or drop them here."
+                               HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,20,0,0" IsVisible="{Binding !HasQueue}" />
+                </Grid>
             </Grid>
 
             <!-- How it is going -->

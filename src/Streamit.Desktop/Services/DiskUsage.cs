@@ -10,7 +10,11 @@ public static class DiskUsage
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
         "streamit");
 
-    public static readonly string PreparedFolder = Path.Combine(DataFolder, "prepared");
+    /// <summary>Where videos processed ahead of time go; the default until the user picks another.</summary>
+    public static string PreparedFolder { get; set; } = Path.Combine(DataFolder, "prepared");
+
+    /// <summary>The folder processed videos go to when the user has not picked one.</summary>
+    public static string DefaultPreparedFolder { get; } = Path.Combine(DataFolder, "prepared");
 
     public static readonly string ThumbnailsFolder = Path.Combine(DataFolder, "thumbnails");
 

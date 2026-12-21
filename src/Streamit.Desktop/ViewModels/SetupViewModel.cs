@@ -197,6 +197,8 @@ public partial class SetupViewModel : ViewModelBase
         Volume = Math.Clamp(settings.Volume ?? Volume, 0, 100);
         ConvertAhead = settings.ConvertAhead ?? ConvertAhead;
         Resume = settings.Resume ?? Resume;
+        if (settings.ProcessedFolder is { } processedFolder && Directory.Exists(processedFolder))
+            ProcessedFolder = processedFolder;
         ShowQualityDetails = false; // Restoring the fields marks them custom; they stay folded until asked for
         // Defer source loading until after the first render, so a large cache doesn't block it.
         Dispatcher.UIThread.Post(() => _ = LoadSourcesAsync(settings), DispatcherPriority.Background);
@@ -322,6 +324,7 @@ public partial class SetupViewModel : ViewModelBase
             Volume = Volume,
             Resume = Resume,
             ConvertAhead = ConvertAhead,
+            ProcessedFolder = IsDefaultProcessedFolder ? null : ProcessedFolder,
             YtDlp = YtDlpPath,
         });
     }
@@ -636,6 +639,55 @@ public partial class SetupViewModel : ViewModelBase
     /// <summary>Whether converting ahead is on but videos are still unconverted, which blocks going live.</summary>
     public bool ConversionPending => ConvertAhead && Videos.Count > 0 && !AllConverted;
 
+    /// <summary>The folder videos processed ahead of time go to.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProcessedFolderDisplay))]
+    [NotifyPropertyChangedFor(nameof(IsDefaultProcessedFolder))]
+    private string _processedFolder = DiskUsage.DefaultPreparedFolder;
+
+    /// <summary>The processing folder as shown in the interface; "Default" when it is Streamit's own.</summary>
+    public string ProcessedFolderDisplay => IsDefaultProcessedFolder ? "Default" : ProcessedFolder;
+
+    /// <summary>Whether the processing folder is Streamit's own data folder rather than one picked by hand.</summary>
+    public bool IsDefaultProcessedFolder => ProcessedFolder == DiskUsage.DefaultPreparedFolder;
+
+    partial void OnProcessedFolderChanged(string value)
+    {
+        DiskUsage.PreparedFolder = value;
+        _copies = new(StringComparer.Ordinal);
+        RestoreCopies();
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Asks the user for a folder; null when cancelled. Wired up by the view.</summary>
+    public Func<Task<string?>>? PickFolder { get; set; }
+
+    /// <summary>Opens a folder in the system's file manager. Wired up by the view.</summary>
+    public Func<string, Task>? OpenFolder { get; set; }
+
+    /// <summary>Lets the user pick a different folder for processed videos.</summary>
+    [RelayCommand]
+    private async Task PickProcessedFolderAsync()
+    {
+        if (PickFolder is not { } pick || await pick() is not { } folder)
+            return;
+        ProcessedFolder = folder;
+    }
+
+    /// <summary>Opens the processing folder in the system's file manager.</summary>
+    [RelayCommand]
+    private async Task OpenProcessedFolderAsync()
+    {
+        if (OpenFolder is not { } open)
+            return;
+        Directory.CreateDirectory(ProcessedFolder);
+        await open(ProcessedFolder);
+    }
+
+    /// <summary>Returns the processing folder to Streamit's own data folder.</summary>
+    [RelayCommand]
+    private void ResetProcessedFolder() => ProcessedFolder = DiskUsage.DefaultPreparedFolder;
+
     [ObservableProperty]
     private bool _isBusy;
 
@@ -703,7 +755,7 @@ public partial class SetupViewModel : ViewModelBase
         {
             var (prepared, youTube, thumbnails, logs) = await DiskUsage.MeasureAsync();
             HasPreparedVideos = prepared > 0;
-            StorageText = $"Prepared videos: {DiskUsage.Format(prepared)}"
+            StorageText = $"Processed videos: {DiskUsage.Format(prepared)}"
                 + (youTube > 0 ? $" · YouTube downloads: {DiskUsage.Format(youTube)}" : "")
                 + $" · Thumbnails: {DiskUsage.Format(thumbnails)} · Logs: {DiskUsage.Format(logs)}";
         }
@@ -721,7 +773,7 @@ public partial class SetupViewModel : ViewModelBase
             return;
 
         if (Confirm is { } confirm
-            && !await confirm("Delete all converted videos? They will need to be converted again before the next stream.", "Delete", true))
+            && !await confirm("Delete all processed videos? They will need to be processed again before the next stream.", "Delete", true))
             return;
 
         try
@@ -733,7 +785,7 @@ public partial class SetupViewModel : ViewModelBase
         }
         catch (Exception e)
         {
-            Status = $"Could not clear the prepared videos: {e.Message}";
+            Status = $"Could not clear the processed videos: {e.Message}";
         }
 
         await RefreshStorageAsync();
@@ -1280,7 +1332,7 @@ public partial class SetupViewModel : ViewModelBase
 
         if (ConversionPending)
         {
-            Status = "Convert the videos first, or untick converting ahead of time.";
+            Status = "Process the videos first, or untick processing ahead of time.";
             return;
         }
 
@@ -1343,7 +1395,7 @@ public partial class SetupViewModel : ViewModelBase
         }
         if (choice is not { } quality)
         {
-            Status = "Converting ahead needs a chosen quality; pick one or turn it off.";
+            Status = "Processing ahead needs a chosen quality; pick one or turn it off.";
             return;
         }
 
@@ -1378,7 +1430,7 @@ public partial class SetupViewModel : ViewModelBase
         IsBusy = true;
         if (HasStreamedVideos)
         {
-            Status = "Videos streamed straight from YouTube can't be converted ahead. Turn converting ahead off, or add the source as downloaded instead.";
+            Status = "Videos streamed straight from YouTube can't be processed ahead. Turn processing ahead off, or add the source as downloaded instead.";
             return;
         }
 
@@ -1431,7 +1483,7 @@ public partial class SetupViewModel : ViewModelBase
         OnPropertyChanged(nameof(AllConverted));
         OnPropertyChanged(nameof(ConversionPending));
         if (failed > 0)
-            Status = $"{failed} of {Videos.Count} videos could not be converted; the stream leaves them out.";
+            Status = $"{failed} of {Videos.Count} videos could not be processed; the stream leaves them out.";
     }
 
     /// <summary>Videos are converted into Streamit's data folder, where they survive restarts.</summary>

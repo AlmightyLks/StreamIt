@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Streamit.Desktop.ViewModels;
 
@@ -28,9 +29,26 @@ public partial class DestinationPanel : UserControl
     {
         base.OnDataContextChanged(e);
         if (DataContext is SetupViewModel setup)
+        {
             setup.PickCategory = (heading, offersFallback) => TopLevel.GetTopLevel(this) is Window owner
                 ? CategoryPickerWindow.ShowAsync(owner, setup.Twitch, heading, offersFallback)
                 : Task.FromResult<CategoryChoice?>(null);
+            setup.PickFolder = async () =>
+            {
+                if (TopLevel.GetTopLevel(this) is not { } top)
+                    return null;
+                var folders = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                {
+                    Title = "Pick a folder for processed videos",
+                });
+                return folders.Count > 0 ? folders[0].Path.LocalPath : null;
+            };
+            setup.OpenFolder = async path =>
+            {
+                if (TopLevel.GetTopLevel(this) is { } top)
+                    await top.Launcher.LaunchUriAsync(new Uri(path));
+            };
+        }
     }
 
     private async void SignInToTwitch(object? sender, RoutedEventArgs args)

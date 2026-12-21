@@ -30,6 +30,9 @@ public sealed record AppSettings
     public bool? Resume { get; init; }
     public bool? ConvertAhead { get; init; }
 
+    /// <summary>The folder videos processed ahead of time go to; null for the default inside Streamit's data folder.</summary>
+    public string? ProcessedFolder { get; init; }
+
     /// <summary>The yt-dlp program YouTube sources are read with, when picked by hand rather than found on the PATH.</summary>
     public string? YtDlp { get; init; }
 

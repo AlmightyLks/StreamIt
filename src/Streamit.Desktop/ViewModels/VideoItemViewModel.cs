@@ -89,7 +89,7 @@ public partial class VideoItemViewModel : ViewModelBase
     /// <summary>What the video is doing, shown beside its name; empty while it just waits.</summary>
     public string StateText => State switch
     {
-        PlayState.Converting => "Converting",
+        PlayState.Converting => "Processing",
         PlayState.Ready => "Ready",
         PlayState.Failed => "Failed",
         _ when ResumeAt is { } at => $"Resumes at {LiveViewModel.FormatTime(at)}",
