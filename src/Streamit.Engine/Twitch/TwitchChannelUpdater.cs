@@ -151,7 +151,7 @@ public sealed class TwitchChannelUpdater : IAsyncDisposable
     {
         var withGame = settings is { Categories: not null, UseYouTubeGames: true };
         var info = await _describe(video, withGame, ct);
-        var title = settings.TitleTemplate is { } template ? TwitchTitle.Render(template, info.Name, info.SourceName) : null;
+        var title = settings.TitleTemplate is { } template ? TwitchTitle.Render(template, info.Name, info.SourceName, info.CreationDate) : null;
         var category = settings.Categories?.For(info, withGame && info.YouTubeGame is { } game ? await FindAsync(game, ct) : null);
 
         // A category without an ID wasn't found when it was picked; one Twitch still doesn't have is left

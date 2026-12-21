@@ -799,7 +799,9 @@ public partial class SetupViewModel : ViewModelBase
             var streamed = VideoNames.YouTubeVideoOf(original);
             var name = streamed?.Title ?? (YtDlp.IsWebAddress(original) ? original : Path.GetFileNameWithoutExtension(VideoNames.Of(original)));
             var id = streamed?.Id ?? (source is { IsYouTube: true } ? VideoNames.YouTubeIdOf(original) : null);
-            return (new VideoInfo(original, name, source?.Key, source?.Name), id);
+            var created = streamed?.Uploaded
+                ?? (YtDlp.IsWebAddress(original) ? null : File.GetCreationTimeUtc(original));
+            return (new VideoInfo(original, name, source?.Key, source?.Name, CreationDate: created), id);
         });
 
         return withGame && youTubeId is not null ? info with { YouTubeGame = await _youTubeGames.GetAsync(youTubeId, ct) } : info;

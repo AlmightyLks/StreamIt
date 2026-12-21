@@ -499,16 +499,16 @@ runCommand.SetAction(async (parseResult, interrupted) =>
     {
         foreach (var streamedSource in youTubeSources)
             if (streamedSource.Listing is { } listing && listing.Videos.FirstOrDefault(listed => listed.Url == video) is { } streamedVideo)
-                return new VideoInfo(video, streamedVideo.Title, streamedSource.Url, listing.Title, withGame ? await GameOfAsync(streamedVideo, ct) : null);
+                return new VideoInfo(video, streamedVideo.Title, streamedSource.Url, listing.Title, withGame ? await GameOfAsync(streamedVideo, ct) : null, streamedVideo.Uploaded);
 
         var original = OriginalOf(video);
         if (Path.GetDirectoryName(original) is { } folder && downloadFolders.TryGetValue(folder, out var download)
             && YouTubeIdOf(original) is { } id && download.Downloader.Listing is { } downloaded
             && downloaded.Videos.FirstOrDefault(listed => listed.Id == id) is { } downloadedVideo)
-            return new VideoInfo(downloadedVideo.Url, downloadedVideo.Title, download.Link, downloaded.Title, withGame ? await GameOfAsync(downloadedVideo, ct) : null);
+            return new VideoInfo(downloadedVideo.Url, downloadedVideo.Title, download.Link, downloaded.Title, withGame ? await GameOfAsync(downloadedVideo, ct) : null, downloadedVideo.Uploaded);
 
         var source = ownFolders.FirstOrDefault(own => IsInside(own.Path, original));
-        return new VideoInfo(original, Path.GetFileNameWithoutExtension(original), source?.Path, source is null ? null : Path.GetFileName(source.Path));
+        return new VideoInfo(original, Path.GetFileNameWithoutExtension(original), source?.Path, source is null ? null : Path.GetFileName(source.Path), CreationDate: File.GetCreationTimeUtc(original));
     }
 
     // The original of a converted copy, found by its place in the folder and its name without the extension; the video itself otherwise.

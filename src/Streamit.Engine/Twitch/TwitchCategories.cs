@@ -11,7 +11,8 @@ public sealed record TwitchCategory(string Id, string Name);
 /// <param name="SourceKey">The folder's full path, or the YouTube source's link; null for a video on its own.</param>
 /// <param name="SourceName">The folder's name, or the YouTube source's title.</param>
 /// <param name="YouTubeGame">The game YouTube lists for the video, when it is a YouTube video with one.</param>
-public sealed record VideoInfo(string Key, string Name, string? SourceKey, string? SourceName, string? YouTubeGame = null);
+/// <param name="CreationDate">The video's creation or upload date, when known.</param>
+public sealed record VideoInfo(string Key, string Name, string? SourceKey, string? SourceName, string? YouTubeGame = null, DateTimeOffset? CreationDate = null);
 
 /// <summary>
 /// Which category each video streams under: its own, else the game YouTube lists for it, else its

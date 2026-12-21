@@ -63,8 +63,13 @@
                                         IsVisible="{Binding IsSignedIn}" />
                             </Grid>
                             <CheckBox Content="Title follows the video on air" IsChecked="{Binding ChangeTitle}" />
-                            <TextBox Text="{Binding TitleTemplate, Delay=800}" IsVisible="{Binding ChangeTitle}" MaxLength="200"
-                                     ToolTip.Tip="{}{video} is the video's name, {source} its source's; cut to Twitch's 140 characters" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding ChangeTitle}">
+                                <TextBox Text="{Binding TitleTemplate, Delay=800}" MaxLength="200" />
+                                <Button Grid.Column="1" Classes="quiet" Padding="4" VerticalAlignment="Center"
+                                        ToolTip.Tip="Variables: {video} is the video's name, {source} its source's, {creation_date} its creation or upload date. Use {creation_date:yyyy-MM-dd} to format the date. Cut to Twitch's 140 characters.">
+                                    <TextBlock Text="?" FontWeight="Bold" />
+                                </Button>
+                            </Grid>
                             <CheckBox Content="Category follows the video on air" IsChecked="{Binding ChangeCategory}" />
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" IsVisible="{Binding ChangeCategory}">
                                 <TextBlock Classes="secondary" VerticalAlignment="Center" TextWrapping="Wrap"

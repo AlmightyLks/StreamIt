@@ -48,4 +48,23 @@ public sealed class TwitchTitleTests
     [TestMethod]
     public void Render_Empty_IsNull() =>
         TwitchTitle.Render("{source}", "", null).ShouldBeNull();
+
+    [TestMethod]
+    public void Render_CreationDate_DefaultFormat_IsFilledIn() =>
+        TwitchTitle.Render("{video} ({creation_date})", "A", null, new DateTimeOffset(2024, 3, 15, 10, 30, 0, TimeSpan.Zero))
+            .ShouldBe("A (03/15/2024 10:30:00 +00:00)");
+
+    [TestMethod]
+    public void Render_CreationDate_WithFormat_IsFormatted() =>
+        TwitchTitle.Render("{video} ({creation_date:yyyy-MM-dd})", "A", null, new DateTimeOffset(2024, 3, 15, 10, 30, 0, TimeSpan.Zero))
+            .ShouldBe("A (2024-03-15)");
+
+    [TestMethod]
+    public void Render_CreationDate_NoDate_LeavesItEmpty() =>
+        TwitchTitle.Render("{video} ({creation_date})", "A", null).ShouldBe("A ()");
+
+    [TestMethod]
+    public void Render_CreationDate_UnknownFormatChars_AreLiteral() =>
+        TwitchTitle.Render("{video} {creation_date:abc}", "A", null, new DateTimeOffset(2024, 3, 15, 0, 0, 0, TimeSpan.Zero))
+            .ShouldBe("A abc");
 }
