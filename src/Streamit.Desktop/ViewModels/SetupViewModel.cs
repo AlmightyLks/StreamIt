@@ -33,6 +33,8 @@ public sealed record QualityPreset(string Name, bool Unchanged, VideoSize? Size,
     public static IReadOnlyList<QualityPreset> All { get; } =
     [
         UnchangedPreset,
+        new("1440p60, 12000 kbit/s", false, new VideoSize(2560, 1440), 60, 12000),
+        new("1440p30, 9000 kbit/s", false, new VideoSize(2560, 1440), 30, 9000),
         new("1080p60, 6000 kbit/s", false, new VideoSize(1920, 1080), 60, 6000),
         new("1080p30, 6000 kbit/s", false, new VideoSize(1920, 1080), 30, 6000),
         new("720p60, 4500 kbit/s", false, new VideoSize(1280, 720), 60, 4500),
@@ -443,7 +445,7 @@ public partial class SetupViewModel : ViewModelBase
     partial void OnExcludedSearchChanged(string value) => ShowExcludedSearchResults();
 
     [ObservableProperty]
-    private QualityPreset _preset = QualityPreset.All[2];
+    private QualityPreset _preset = QualityPreset.All[4];
 
     [ObservableProperty]
     private ResolutionOption _selectedResolution = ResolutionOption.All[1];
