@@ -4,7 +4,7 @@ Streamit loops a pool of videos as a 24/7 stream on Twitch or YouTube, without t
 
 Everything we write is C#, published with Native AOT and full trimming. `ffmpeg` and `ffprobe` do the video work as separate programs.
 
-**Next up:** Milestone 5, the stream title and category, comes before everything else still open, the rest of Milestone 3 included.
+**Next up:** the real run of Milestone 5 on a Twitch channel, then the rest of Milestone 3.
 
 ## Milestone 0: Project setup
 
@@ -160,23 +160,22 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 **Done when:** a first-time user goes live without help.
 
-## Milestone 5: Stream title and category
+## Milestone 5: Twitch title and category
 
-- [ ] Sign in to Twitch and YouTube, so Streamit can change the stream's details
-  - Twitch: the `channel:manage:broadcast` permission, which covers the title and category
-  - YouTube: the YouTube Data API, through the same Google sign-in
-  - The sign-in is kept like the stream key: in the system keychain on the desktop, in a file only its user can read on a server
-- [ ] Automatic stream title, changed as each video comes on air
-  - From a template, like `{video} | 24/7 reruns`, with the video's title, its source, and its number in the queue
-  - Set once at the start instead, for those who want one fixed title
-  - Too long a title is shortened to what the platform takes (140 characters on Twitch, 100 on YouTube)
-  - YouTube allows only so many changes a day: each one uses about 50 of the 10,000 daily API units, so about 200 changes. With short videos, the title changes at most every few minutes there, and the next change waits
-- [ ] Stream category
-  - Twitch: a category (game) picked by search, for the whole stream or per source
-  - YouTube: one of YouTube's video categories, like Gaming or Entertainment
-- [ ] Both in the desktop app's setup page, and in the CLI's options and config file
+- [x] Sign in to Twitch, so Streamit can change the stream's details
+  - The `channel:manage:broadcast` permission, which covers the title and category, asked for with a code entered on twitch.tv/activate
+  - The sign-in is kept like the stream key: in the system keychain on the desktop, in a file only its user can read on a server (`streamit twitch login`)
+- [x] Automatic stream title, changed as each video comes on air
+  - From a template, like `{video} | 24/7 reruns`, with the video's title and its source; a template without either is one fixed title
+  - Too long a title is shortened to Twitch's 140 characters
+- [x] Stream category, following each video
+  - A video's own category, else the game YouTube lists for it, else its source's category, else the fallback (Always On unless picked)
+  - Picked by searching Twitch's categories
+- [x] Both in the desktop app's setup page, and in the CLI's options and config file
+- [x] Twitch never holds up the stream: a failed change is tried again after 10, 30 and 60 seconds, and a new sign-in is picked up while live
+- [ ] Real run on a Twitch channel, once the app is registered with Twitch and its client ID built in
 
-**Done when:** the title follows the video on air on both platforms, and the category stays as set.
+**Done when:** the title and category on Twitch follow the video on air.
 
 ## Milestone 6: First release
 
@@ -204,6 +203,13 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [ ] What happens when a source runs out, as a setting:
   - Loop: start the source again from the top, as now
   - End: stop the stream once the last video has played
+
+## Later: YouTube title and category
+
+- [ ] Sign in to YouTube through Google, for the YouTube Data API; kept like the Twitch sign-in
+- [ ] The title follows the video on air, from the same template, shortened to YouTube's 100 characters
+  - YouTube allows only so many changes a day: each one uses about 50 of the 10,000 daily API units, so about 200 changes. With short videos, the title changes at most every few minutes there, and the next change waits
+- [ ] One of YouTube's video categories, like Gaming or Entertainment, for the whole stream
 
 ## Later
 
