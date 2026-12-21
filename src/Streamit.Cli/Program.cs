@@ -390,7 +390,7 @@ runCommand.SetAction(async (parseResult, interrupted) =>
         if (config.Twitch is { IsUsed: true } twitchConfig)
         {
             if (destination is TwitchDestination)
-                twitch = TwitchFollower.Start(twitchConfig, [.. ownFolders.Select(folder => folder.Path), .. config.YouTube ?? []], DescribeAsync, WriteEntry);
+                twitch = TwitchFollower.Start(twitchConfig, DescribeAsync, WriteEntry);
             else
                 log.Warning("The Twitch title and category are only set when streaming to Twitch.");
             if (twitch is not null)
@@ -414,21 +414,29 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             var converting = new SemaphoreSlim(1);
             watched.Changed += async () =>
             {
-                log.Information("{Folder} changed; new videos join the stream", watched.Path);
-                if (output is null)
-                    return;
-
-                await converting.WaitAsync(cancellationToken);
+                // Async void: every exception must be caught here or it crashes the process.
                 try
                 {
-                    await VideoConvert.PrepareAsync(watched, output, profile, WriteEntry, cancellationToken);
+                    log.Information("{Folder} changed; new videos join the stream", watched.Path);
+                    if (output is null)
+                        return;
+
+                    await converting.WaitAsync(cancellationToken);
+                    try
+                    {
+                        await VideoConvert.PrepareAsync(watched, output, profile, WriteEntry, cancellationToken);
+                    }
+                    finally
+                    {
+                        converting.Release();
+                    }
                 }
-                catch (Exception e) when (e is OperationCanceledException or IOException)
+                catch (OperationCanceledException)
                 {
                 }
-                finally
+                catch (Exception e)
                 {
-                    converting.Release();
+                    log.Error("Preparing {Folder} failed: {Error}", watched.Path, e.Message);
                 }
             };
             watched.StartWatching();

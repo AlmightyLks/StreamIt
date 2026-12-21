@@ -74,8 +74,7 @@ internal sealed class TwitchFollower : IAsyncDisposable
     /// <summary>
     /// Starts following.
     /// </summary>
-    /// <param name="sources">The stream's folders and YouTube links; any other category key is a single video.</param>
-    public static TwitchFollower Start(TwitchConfig config, IReadOnlyCollection<string> sources,
+    public static TwitchFollower Start(TwitchConfig config,
         Func<string, bool, CancellationToken, Task<VideoInfo>> describe, Action<LogEntry> log)
     {
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
@@ -96,7 +95,7 @@ internal sealed class TwitchFollower : IAsyncDisposable
                 {
                     if (!resolved)
                     {
-                        var (categories, problems) = await config.ResolveAsync(auth, client, sources, ct);
+                        var (categories, problems) = await config.ResolveAsync(auth, client, ct);
                         foreach (var problem in problems)
                             log(new LogEntry(LogSeverity.Warning, "Twitch: {Problem}", problem));
                         follower._problem = problems.FirstOrDefault();
