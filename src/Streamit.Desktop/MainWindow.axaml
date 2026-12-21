@@ -16,17 +16,22 @@
         <Grid Column="0" RowDefinitions="Auto,*">
 
             <!-- Live section: full view when live, collapsible "Not live" when not -->
-            <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrokeBrush}"
-                    BorderThickness="0,0,0,1">
-                <Panel>
-                    <views:LiveView DataContext="{Binding Live}" IsVisible="{Binding IsStreaming}" />
-                    <Expander IsVisible="{Binding !Live.IsStreaming}" Margin="24,12"
-                              Header="Not live — Go live from the setup panel on the right">
-                        <TextBlock Classes="secondary" Text="The stream's preview, now playing and stats appear here when you go live."
-                                   TextWrapping="Wrap" />
-                    </Expander>
-                </Panel>
-            </Border>
+            <Panel Grid.Row="0">
+                <!-- When live: LiveView in a styled Border -->
+                <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrokeBrush}"
+                        BorderThickness="0,0,0,1" IsVisible="{Binding Live.IsStreaming}">
+                    <views:LiveView DataContext="{Binding Live}" />
+                </Border>
+                <!-- When not live: the entire section is a collapsible Expander -->
+                <Expander IsVisible="{Binding !Live.IsStreaming}"
+                          Header="Not live — Go live from the setup panel on the right"
+                          Background="{StaticResource SurfaceBrush}"
+                          BorderBrush="{StaticResource StrokeBrush}"
+                          BorderThickness="0,0,0,1">
+                    <TextBlock Classes="secondary" Text="The stream's preview, now playing and stats appear here when you go live."
+                               TextWrapping="Wrap" Margin="24,12" />
+                </Expander>
+            </Panel>
 
             <!-- Queue -->
             <views:SetupView Grid.Row="1" DataContext="{Binding Setup}" />
