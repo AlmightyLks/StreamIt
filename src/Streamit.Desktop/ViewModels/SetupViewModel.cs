@@ -841,6 +841,9 @@ public partial class SetupViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsDefaultProcessedFolder))]
     private string _processedFolder = DiskUsage.DefaultPreparedFolder;
 
+    /// <summary>The folder logs are written to; fixed, not changeable.</summary>
+    public string LogsFolder => DiskUsage.LogsFolder;
+
     /// <summary>The processing folder as shown in the interface; "Default" when it is Streamit's own.</summary>
     public string ProcessedFolderDisplay => IsDefaultProcessedFolder ? "Default" : ProcessedFolder;
 

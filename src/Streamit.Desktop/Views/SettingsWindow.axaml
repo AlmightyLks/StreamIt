@@ -23,6 +23,13 @@
                     Command="{Binding ResetProcessedFolderCommand}"
                     IsVisible="{Binding !IsDefaultProcessedFolder}" />
         </StackPanel>
+
+        <TextBlock Classes="label" Text="Logs folder" Margin="0,8,0,0" />
+        <TextBlock Classes="secondary" TextWrapping="Wrap"
+                   Text="{Binding LogsFolder}" />
+        <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
+                   Text="Fixed; logs are always written here." />
+
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12" Margin="0,8,0,0">
             <Button Classes="outline" Content="Close" Click="Close" MinWidth="110" MinHeight="40"
                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
