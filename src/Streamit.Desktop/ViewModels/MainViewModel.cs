@@ -293,8 +293,6 @@ public partial class MainViewModel : ViewModelBase
             outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} {Level:u3} {Message:lj}{NewLine}",
             formatProvider: CultureInfo.InvariantCulture,
             rollingInterval: RollingInterval.Day,
-            rollOnFileSizeLimit: true,
-            fileSizeLimitBytes: 10 * 1024 * 1024,
-            retainedFileCountLimit: 14)
+            retainedFileCountLimit: 7)
         .CreateLogger();
 }
