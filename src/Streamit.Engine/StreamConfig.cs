@@ -113,6 +113,12 @@ public sealed record StreamConfig
     }
 
     /// <summary>
+    /// Writes this config as a JSON file. Stream keys are not part of the config, so the file is safe to share.
+    /// </summary>
+    public void Save(string path) =>
+        File.WriteAllText(path, JsonSerializer.Serialize(this, StreamConfigJsonContext.Default.StreamConfig));
+
+    /// <summary>
     /// These values, with <paramref name="fallback"/>'s wherever one is missing.
     /// </summary>
     /// <remarks>Folders and YouTube links count as one value: any given here replace all of the fallback's.</remarks>
@@ -258,6 +264,7 @@ internal sealed class VideoSizeJsonConverter : JsonConverter<VideoSize?>
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     ReadCommentHandling = JsonCommentHandling.Skip,
-    AllowTrailingCommas = true)]
+    AllowTrailingCommas = true,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(StreamConfig))]
 internal sealed partial class StreamConfigJsonContext : JsonSerializerContext;

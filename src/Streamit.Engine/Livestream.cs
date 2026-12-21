@@ -62,6 +62,13 @@ public class Livestream
     internal TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>
+    /// How long one sender session may run before it is restarted on purpose, resuming where it left off.
+    /// Null (the default) means no planned restart. Twitch ends streams at 48 hours, so a platform
+    /// with such a limit sets this slightly below it.
+    /// </summary>
+    public TimeSpan? PlannedRestartAfter { get; set; }
+
+    /// <summary>
     /// Streams the source's videos to the destination, looping until cancelled.
     /// One sender ffmpeg stays connected; each video is fed into it in turn. When the sender fails or stalls,
     /// it is restarted after a growing wait, resuming the video that was playing where it stopped.
@@ -104,6 +111,16 @@ public class Livestream
                 continue;
             }
 
+            // The planned restart time was reached (Twitch's 48-hour limit): restart at once, resuming.
+            if (failure == PlannedRestartSentinel)
+            {
+                restarting = false;
+                resume = session.GetResumePoint();
+                Info("Planned restart after {Elapsed:0.###} h, resuming {Video} at {Position:hh\\:mm\\:ss\\.ff}.",
+                    PlannedRestartAfter?.TotalHours ?? 0, resume?.Video ?? "?", resume?.Position ?? TimeSpan.Zero);
+                continue;
+            }
+
             restarting = true;
             resume = session.GetResumePoint();
 
@@ -133,11 +150,14 @@ public class Livestream
         _zmqPort += 2; // A fresh port pair per session, so a restarted ffmpeg never inherits a stale connection
         var hasVideos = true;
         var stalled = false;
+        var plannedRestart = false;
+        var sessionStarted = Stopwatch.GetTimestamp();
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         currentSessionCts = sessionCts;
         using var watchCts = new CancellationTokenSource();
 
-        // Restarts the sender when the stream time stops moving forward, even if ffmpeg itself never gives up.
+        // Restarts the sender when the stream time stops moving forward, even if ffmpeg itself never gives up,
+        // or when the planned restart time is reached (Twitch ends streams at 48 hours).
         var watching = Task.Run(async () =>
         {
             try
@@ -148,6 +168,13 @@ public class Livestream
                     if (session.SinceProgress > (session.IsPreparing ? PrepareTimeout : StallTimeout))
                     {
                         stalled = true;
+                        await sessionCts.CancelAsync();
+                        return;
+                    }
+
+                    if (PlannedRestartAfter is { } planned && Stopwatch.GetElapsedTime(sessionStarted) >= planned)
+                    {
+                        plannedRestart = true;
                         await sessionCts.CancelAsync();
                         return;
                     }
@@ -191,6 +218,10 @@ public class Livestream
         {
             return $"The stream stalled: nothing was sent for {StallTimeout.TotalSeconds:0.###} s";
         }
+        catch (OperationCanceledException) when (plannedRestart && !cancellationToken.IsCancellationRequested)
+        {
+            return PlannedRestartSentinel;
+        }
         catch (OperationCanceledException) when (restartRequested && !cancellationToken.IsCancellationRequested)
         {
             restartRequested = false;
@@ -208,6 +239,9 @@ public class Livestream
 
     /// <summary>Returned by <see cref="RunSessionAsync"/> when a settings change asked for a restart.</summary>
     private const string RestartRequestedSentinel = "\0restart";
+
+    /// <summary>Returned by <see cref="RunSessionAsync"/> when the planned restart time was reached.</summary>
+    private const string PlannedRestartSentinel = "\0planned";
 
     private void Info(string template, params object?[] values) => Write(LogSeverity.Information, template, values);
 
