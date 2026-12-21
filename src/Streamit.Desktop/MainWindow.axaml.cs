@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Streamit.Desktop.Services;
 using Streamit.Desktop.ViewModels;
 using Streamit.Desktop.Views;
@@ -10,7 +11,7 @@ namespace Streamit.Desktop;
 
 public partial class MainWindow : Window
 {
-    private readonly TrayIcon _trayIcon;
+    private TrayIcon? _trayIcon;
     private bool _reallyClose;
 
     public MainWindow()
@@ -31,6 +32,12 @@ public partial class MainWindow : Window
                 WindowState = WindowState.Maximized;
         }
 
+        // The tray icon is set up after the window is shown, so it doesn't delay startup.
+        Dispatcher.UIThread.Post(SetupTrayIcon);
+    }
+
+    private void SetupTrayIcon()
+    {
         _trayIcon = new TrayIcon
         {
             Icon = MakeIcon(Color.Parse("#9D6BFF")),
@@ -45,7 +52,6 @@ public partial class MainWindow : Window
 
         TrayIcon.SetIcons(Application.Current!, [_trayIcon]);
         _trayIcon.Clicked += (_, _) => ShowFromTray();
-        WatchLive();
     }
 
     /// <summary>
@@ -76,14 +82,17 @@ public partial class MainWindow : Window
             if (args.PropertyName is not nameof(LiveViewModel.Health))
                 return;
 
-            _trayIcon.ToolTipText = $"Streamit — {live.Health}";
-            _trayIcon.Icon = MakeIcon(live.Health switch
+            if (_trayIcon is { } tray)
             {
-                "Good" => Color.Parse("#5BD6A9"),
-                "Waiting for video" => Color.Parse("#FFC15E"),
-                "No data" or "Reconnecting" => Color.Parse("#FF6B6B"),
-                _ => Color.Parse("#9D6BFF"),
-            });
+                tray.ToolTipText = $"Streamit — {live.Health}";
+                tray.Icon = MakeIcon(live.Health switch
+                {
+                    "Good" => Color.Parse("#5BD6A9"),
+                    "Waiting for video" => Color.Parse("#FFC15E"),
+                    "No data" or "Reconnecting" => Color.Parse("#FF6B6B"),
+                    _ => Color.Parse("#9D6BFF"),
+                });
+            }
         };
     }
 

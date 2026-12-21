@@ -8,7 +8,7 @@
         Title="Streamit"
         Width="980" Height="700"
         MinWidth="880" MinHeight="640"
-        Background="{StaticResource BackdropBrush}">
+        Background="#151519">
 
     <Grid ColumnDefinitions="*,360">
 
