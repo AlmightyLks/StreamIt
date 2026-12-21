@@ -1005,6 +1005,16 @@ public partial class SetupViewModel : ViewModelBase
         await open(ProcessedFolder);
     }
 
+    /// <summary>Opens the logs folder in the system's file manager.</summary>
+    [RelayCommand]
+    private async Task OpenLogsFolderAsync()
+    {
+        if (OpenFolder is not { } open)
+            return;
+        Directory.CreateDirectory(LogsFolder);
+        await open(LogsFolder);
+    }
+
     /// <summary>Returns the processing folder to Streamit's own data folder.</summary>
     [RelayCommand]
     private void ResetProcessedFolder() => ProcessedFolder = DiskUsage.DefaultPreparedFolder;
