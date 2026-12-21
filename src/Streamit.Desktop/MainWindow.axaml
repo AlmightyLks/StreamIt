@@ -25,6 +25,7 @@
                 <!-- When not live: the entire section is a collapsible Expander -->
                 <Expander IsVisible="{Binding !Live.IsStreaming}"
                           Header="Not live — Go live from the setup panel on the right"
+                          HorizontalAlignment="Stretch"
                           Background="{StaticResource SurfaceBrush}"
                           BorderBrush="{StaticResource StrokeBrush}"
                           BorderThickness="0,0,0,1">
