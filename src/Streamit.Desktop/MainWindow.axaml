@@ -23,6 +23,7 @@
                           Background="{StaticResource SurfaceBrush}"
                           BorderBrush="{StaticResource StrokeBrush}"
                           BorderThickness="0,0,0,1"
+                          MaxHeight="580"
                           IsExpanded="True">
                     <Expander.Header>
                         <StackPanel Orientation="Horizontal" Spacing="8">
