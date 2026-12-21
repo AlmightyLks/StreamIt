@@ -805,13 +805,15 @@ public class Livestream
     /// <summary>
     /// The blocking send itself, separated so tests can call it directly. Swallows every exception:
     /// the sender may not have bound the socket yet, or may have just restarted.
+    /// Linger must stay non-zero: TrySendFrame only queues the message, and a zero linger
+    /// discards it when the socket is disposed before the background thread transmits it.
     /// </summary>
     internal void SendZmqCommandCore(int port, string command)
     {
         try
         {
             using var socket = new RequestSocket();
-            socket.Options.Linger = TimeSpan.Zero;
+            socket.Options.Linger = TimeSpan.FromSeconds(1);
             socket.Connect($"tcp://127.0.0.1:{port}");
             socket.TrySendFrame(TimeSpan.FromMilliseconds(500), command);
         }
