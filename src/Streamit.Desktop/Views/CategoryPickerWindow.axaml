@@ -5,7 +5,7 @@
         x:Class="Streamit.Desktop.Views.CategoryPickerWindow"
         x:DataType="vm:CategoryPickerViewModel"
         Title="Twitch category"
-        Width="480" SizeToContent="Height"
+        Width="560" SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource BackdropBrush}"
