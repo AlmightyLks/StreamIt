@@ -244,7 +244,7 @@ public sealed class StreamConfigTests : IDisposable
               "convertAhead": true,
               "processedFolder": "processed",
               "loggingEnabled": true,
-              "ytDlp": "/usr/bin/yt-dlp",
+              "ytDlp": "tools/yt-dlp",
               "twitchTitle": "[24/7] {video}",
               "twitchChangeTitle": true,
               "twitchChangeCategory": true,
@@ -261,17 +261,17 @@ public sealed class StreamConfigTests : IDisposable
         result.Config.Folders.ShouldBe([Path.Combine(_folder.Path, "videos")]);
         result.Config.YouTube.ShouldBe(["https://youtube.com/@chan"]);
         result.Config.YouTubeMode.ShouldBe(YouTubeMode.Download);
-        result.Config.Exclude.ShouldBe([Path.Combine(_folder.Path, "videos/bad.mp4")]);
+        result.Config.Exclude.ShouldBe([Path.Combine(_folder.Path, "videos", "bad.mp4")]);
         result.Config.Bitrate.ShouldBe(6000);
         result.Config.Resolution.ShouldBe(new VideoSize(1920, 1080));
         result.Config.Fps.ShouldBe(60);
         result.Config.PrepareFolder.ShouldBe(Path.Combine(_folder.Path, "processed"));
-        result.Config.YtDlp.ShouldBe("/usr/bin/yt-dlp");
+        result.Config.YtDlp.ShouldBe(Path.Combine(_folder.Path, "tools", "yt-dlp"));
         result.Config.Twitch?.Title.ShouldBe("[24/7] {video}");
         result.Config.Twitch?.Category.ShouldBe("Always On");
         result.Config.Twitch?.YouTubeGames.ShouldBe(false);
         result.Config.Twitch?.Categories.ShouldNotBeNull();
-        result.Config.Twitch!.Categories!.ShouldContainKey(Path.Combine(_folder.Path, "videos/a.mp4"));
+        result.Config.Twitch!.Categories!.ShouldContainKey(Path.Combine(_folder.Path, "videos", "a.mp4"));
     }
 
     [TestMethod]
@@ -436,7 +436,7 @@ public sealed class StreamConfigTests : IDisposable
         var result = DesktopConfigImport.Load(path);
 
         // The empty string resolves to null and is filtered out; only the valid path remains.
-        result.Config.Exclude.ShouldBe([Path.Combine(_folder.Path, "videos/bad.mp4")]);
+        result.Config.Exclude.ShouldBe([Path.Combine(_folder.Path, "videos", "bad.mp4")]);
     }
 
     [TestMethod]
