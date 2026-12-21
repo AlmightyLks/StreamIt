@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using Serilog.Events;
@@ -52,6 +53,12 @@ public partial class MainViewModel : ViewModelBase
                 {
                     _livestream.Settings = settings;
                     _livestream.RequestRestart();
+                    Setup.Status = "Applying changes — restarting the stream…";
+                    _ = Task.Run(async () =>
+                    {
+                        await Task.Delay(2000);
+                        await Dispatcher.UIThread.InvokeAsync(() => Setup.Status = null);
+                    });
                 }
             }
         };

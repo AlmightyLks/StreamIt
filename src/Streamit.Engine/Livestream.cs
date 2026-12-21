@@ -575,6 +575,7 @@ public class Livestream
         if (!running || currentSessionCts is not { } cts)
             return;
 
+        Info("Settings changed; restarting the sender.");
         restartRequested = true;
         cts.Cancel();
     }
