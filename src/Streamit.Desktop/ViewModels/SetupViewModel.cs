@@ -103,6 +103,202 @@ public partial class SetupViewModel : ViewModelBase
         _ = RefreshStorageAsync();
     }
 
+    // ----------------------------------------------------------------
+    // Configuration profiles: named setups to switch between and export
+    // ----------------------------------------------------------------
+
+    /// <summary>The store of named profiles; set by the app once at start-up.</summary>
+    public ProfileStore? Profiles { get; set; }
+
+    /// <summary>The profile names, for the picker.</summary>
+    public ObservableCollection<string> ProfileNames { get; } = [];
+
+    /// <summary>The name of the profile in use now.</summary>
+    [ObservableProperty]
+    private string _activeProfileName = "Default";
+
+    /// <summary>Asks for a profile name, with an optional current value; null when cancelled. Wired up by the view.</summary>
+    public Func<string, string?, Task<string?>>? PromptForName { get; set; }
+
+    /// <summary>Asks where to save an export; null when cancelled. Wired up by the view.</summary>
+    public Func<Task<string?>>? PickSaveFile { get; set; }
+
+    /// <summary>
+    /// Asks whether to include secrets in an export, with the warning shown; false when cancelled
+    /// or declined. Wired up by the view.
+    /// </summary>
+    public Func<Task<bool>>? ConfirmExportSecrets { get; set; }
+
+    /// <summary>The Twitch sign-in store, for reading the token when an export includes secrets.</summary>
+    public ITwitchSignInStore? TwitchSignInStore { get; set; }
+
+    /// <summary>Loads the profile list into the picker and selects the active one.</summary>
+    public void LoadProfiles()
+    {
+        if (Profiles is not { } store)
+            return;
+        ProfileNames.Clear();
+        foreach (var profile in store.Profiles)
+            ProfileNames.Add(profile.Name);
+        ActiveProfileName = store.ActiveProfile;
+    }
+
+    /// <summary>Saves the current setup into the active profile and to disk.</summary>
+    public void SaveActiveProfile()
+    {
+        if (Profiles is not { } store)
+            return;
+        store.Upsert(new ConfigProfile(ActiveProfileName, Capture()));
+        store.SetActive(ActiveProfileName);
+        store.Save();
+    }
+
+    /// <summary>
+    /// Switches to another profile: the current setup is saved into the one in use, then the
+    /// chosen one's settings replace it. The sources are rebuilt from the new profile.
+    /// </summary>
+    public void SwitchToProfile(string name)
+    {
+        if (IsLive || Profiles is not { } store || name == ActiveProfileName || store.Find(name) is not { } profile)
+            return;
+
+        SaveActiveProfile();
+        ResetForProfile();
+        ActiveProfileName = name;
+        store.SetActive(name);
+        store.Save();
+        Apply(profile.Settings);
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Clears the setup so another profile's settings can take their place.</summary>
+    private void ResetForProfile()
+    {
+        foreach (var source in Sources.ToList())
+            source.Dispose();
+        Sources.Clear();
+        Videos.Clear();
+        VisibleVideos.Clear();
+        ExcludedVideos.Clear();
+        VisibleExcluded.Clear();
+        _untickedVideos.Clear();
+        _copies = new(StringComparer.Ordinal);
+        Search = "";
+        ExcludedSearch = "";
+        Status = null;
+        OnPropertyChanged(nameof(HasSources));
+        OnPropertyChanged(nameof(HasVideos));
+        OnPropertyChanged(nameof(HasExcluded));
+        LoadingChanged();
+    }
+
+    /// <summary>Creates a new profile with the current setup, and switches to it.</summary>
+    [RelayCommand]
+    private async Task NewProfileAsync()
+    {
+        if (IsLive || Profiles is not { } store || PromptForName is not { } prompt)
+            return;
+        var name = await prompt("Name the new configuration", null);
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        name = name.Trim();
+        if (store.Find(name) is not null)
+        {
+            Status = $"A configuration named \"{name}\" exists already.";
+            return;
+        }
+
+        SaveActiveProfile();
+        store.Upsert(new ConfigProfile(name, Capture()));
+        store.SetActive(name);
+        store.Save();
+        ProfileNames.Add(name);
+        ActiveProfileName = name;
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Renames the active profile.</summary>
+    [RelayCommand]
+    private async Task RenameProfileAsync()
+    {
+        if (IsLive || Profiles is not { } store || PromptForName is not { } prompt)
+            return;
+        var name = await prompt("Rename the configuration", ActiveProfileName);
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        name = name.Trim();
+        if (name == ActiveProfileName)
+            return;
+        if (!store.Rename(ActiveProfileName, name))
+        {
+            Status = $"A configuration named \"{name}\" exists already.";
+            return;
+        }
+
+        var index = ProfileNames.IndexOf(ActiveProfileName);
+        ProfileNames[index] = name;
+        ActiveProfileName = name;
+        store.Save();
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Deletes the active profile, switching to the first one left.</summary>
+    [RelayCommand]
+    private async Task DeleteProfileAsync()
+    {
+        if (IsLive || Profiles is not { } store || Confirm is not { } confirm)
+            return;
+        if (store.Profiles.Count <= 1)
+        {
+            Status = "The last configuration can't be deleted.";
+            return;
+        }
+        if (!await confirm($"Delete the configuration \"{ActiveProfileName}\"?", "Delete", true))
+            return;
+
+        var old = ActiveProfileName;
+        store.Remove(old);
+        ProfileNames.Remove(old);
+        var next = store.Profiles[0];
+        store.SetActive(next.Name);
+        store.Save();
+        ResetForProfile();
+        ActiveProfileName = next.Name;
+        Apply(next.Settings);
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Exports the current setup as a JSON file. Secrets (the stream key and Twitch sign-in) are
+    /// left out unless the user explicitly asks to include them, after a clear warning.
+    /// </summary>
+    [RelayCommand]
+    private async Task ExportProfileAsync()
+    {
+        if (PickSaveFile is not { } pickFile || ConfirmExportSecrets is not { } confirmSecrets)
+            return;
+
+        var includeSecrets = await confirmSecrets();
+        var path = await pickFile();
+        if (path is null)
+            return;
+
+        try
+        {
+            var export = await ConfigExporter.CreateAsync(
+                Capture(),
+                _keychain,
+                TwitchSignInStore ?? new TwitchKeychainStore(_keychain),
+                includeSecrets);
+            ConfigExporter.Write(export, path);
+            Status = $"Exported to {path}.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Could not export: {e.Message}";
+        }
+    }
+
     private bool _changingMany;
     private bool _manyChanged;
 

@@ -12,6 +12,38 @@
             <ScrollViewer>
                 <StackPanel x:Name="PageContent" Margin="24" Spacing="26">
 
+                    <!-- The named configurations: switch between them, or manage them. -->
+                    <StackPanel Spacing="10" IsEnabled="{Binding !IsLive}">
+                        <TextBlock Classes="label" Text="Configuration" />
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                            <ComboBox ItemsSource="{Binding ProfileNames}"
+                                      SelectedItem="{Binding ActiveProfileName}"
+                                      HorizontalAlignment="Stretch"
+                                      SelectionChanged="ProfileChanged" />
+                            <Button Grid.Column="1" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="New configuration from the current setup"
+                                    Command="{Binding NewProfileCommand}">
+                                <PathIcon Width="14" Height="14" Data="M12,5 L12,19 M5,12 L19,12" />
+                            </Button>
+                            <Button Grid.Column="2" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="Rename the current configuration"
+                                    Command="{Binding RenameProfileCommand}">
+                                <PathIcon Width="14" Height="14" Data="M4,20 L4,16 L16,4 L20,8 L8,20 Z M14,6 L18,10" />
+                            </Button>
+                            <Button Grid.Column="3" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="Delete the current configuration"
+                                    Command="{Binding DeleteProfileCommand}">
+                                <PathIcon Width="14" Height="14"
+                                          Data="M7,4 L17,4 L17,6 L19,6 L19,8 L17,8 L17,20 L7,20 L7,8 L5,8 L5,6 L7,6 Z M9,10 L9,18 L11,18 L11,10 Z M13,10 L13,18 L15,18 L15,10 Z" />
+                            </Button>
+                            <Button Grid.Column="4" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="Export the current configuration as a JSON file"
+                                    Command="{Binding ExportProfileCommand}">
+                                <PathIcon Width="14" Height="14" Data="M12,3 L12,15 M7,10 L12,15 L17,10 M4,19 L20,19" />
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+
                     <StackPanel Spacing="10">
                         <TextBlock Classes="label" Text="Destination" />
                         <Border Classes="segments">

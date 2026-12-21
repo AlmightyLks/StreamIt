@@ -8,6 +8,8 @@ namespace Streamit.Desktop.Views;
 
 public partial class DestinationPanel : UserControl
 {
+    private bool _switchingProfile;
+
     public DestinationPanel()
     {
         InitializeComponent();
@@ -48,6 +50,50 @@ public partial class DestinationPanel : UserControl
                 if (TopLevel.GetTopLevel(this) is { } top)
                     await top.Launcher.LaunchUriAsync(new Uri(path));
             };
+            setup.PromptForName = async (question, current) =>
+            {
+                if (TopLevel.GetTopLevel(this) is not Window owner)
+                    return null;
+                return await NamePromptWindow.ShowAsync(owner, question, current);
+            };
+            setup.PickSaveFile = async () =>
+            {
+                if (TopLevel.GetTopLevel(this) is not { } top)
+                    return null;
+                var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = "Export configuration",
+                    DefaultExtension = "json",
+                    SuggestedFileName = $"{setup.ActiveProfileName}.json",
+                    FileTypeChoices = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }],
+                });
+                return file?.Path.LocalPath;
+            };
+            setup.ConfirmExportSecrets = async () =>
+            {
+                if (TopLevel.GetTopLevel(this) is not Window owner)
+                    return false;
+                return await ConfirmWindow.ShowAsync(owner,
+                    "Include the stream key and Twitch sign-in token in the export? " +
+                    "Anyone with the file could stream to your channels. Leave it off to share the file safely.",
+                    "Include secrets", true);
+            };
+        }
+    }
+
+    /// <summary>Switches profile when the picker changes, unless the change came from the model.</summary>
+    private void ProfileChanged(object? sender, SelectionChangedEventArgs args)
+    {
+        if (_switchingProfile || sender is not ComboBox { SelectedItem: string name })
+            return;
+        _switchingProfile = true;
+        try
+        {
+            Model.SwitchToProfile(name);
+        }
+        finally
+        {
+            _switchingProfile = false;
         }
     }
 

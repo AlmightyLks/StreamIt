@@ -32,7 +32,16 @@ public partial class MainViewModel : ViewModelBase
         Directory.CreateDirectory(LogFolder);
         _log = CreateLog();
 
-        Setup = new SetupViewModel(_keychain, settings);
+        // The named profiles, and the Twitch sign-in store for exports that include secrets.
+        var profileStore = ProfileStore.Load();
+        var twitchStore = new TwitchKeychainStore(_keychain);
+
+        Setup = new SetupViewModel(_keychain, settings)
+        {
+            Profiles = profileStore,
+            TwitchSignInStore = twitchStore,
+        };
+        Setup.LoadProfiles();
         Live.Setup = Setup;
         Setup.GoLiveRequested += (_, request) => _ = GoLiveAsync(request);
         Setup.CanClearPrepared = () => !IsLive;

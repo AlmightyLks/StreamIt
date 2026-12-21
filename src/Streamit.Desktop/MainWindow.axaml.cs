@@ -158,6 +158,7 @@ public partial class MainWindow : Window
             Maximized = WindowState is WindowState.Maximized,
         };
         settings.Save();
+        vm.Setup.SaveActiveProfile();
     }
 
     private static WindowIcon MakeIcon(Color color)
