@@ -493,9 +493,16 @@ public class Livestream
 
     /// <summary>
     /// Ends the video on air early and goes on with the next one; the stream stays connected and
-    /// keeps running. Nothing to skip happens between videos, so calling it then does nothing.
+    /// keeps running. Between videos there is nothing to skip: it does nothing and returns false.
     /// </summary>
-    public void Skip() => Interlocked.Exchange(ref skipping, null)?.Cancel();
+    public bool Skip()
+    {
+        if (Interlocked.Exchange(ref skipping, null) is not { } video)
+            return false;
+
+        video.Cancel();
+        return true;
+    }
 
     /// <summary>Streamit's own process and every ffmpeg process on the machine, which are its own.</summary>
     private static IEnumerable<int> OwnAndFfmpegProcessIds()
