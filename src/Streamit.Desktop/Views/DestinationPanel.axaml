@@ -79,9 +79,9 @@
                             </Grid>
                             <CheckBox Content="Use the game YouTube lists for a video" IsChecked="{Binding UseYouTubeGames}"
                                       IsVisible="{Binding ChangeCategory}"
-                                      ToolTip.Tip="Asks YouTube for each video's game, and puts that ahead of its source's category" />
+                                      ToolTip.Tip="Asks YouTube for each video's game, and puts that ahead of the fallback category" />
                             <TextBlock Classes="secondary" TextWrapping="Wrap" IsVisible="{Binding ChangeCategory}"
-                                       Text="Set a source's category on its card above, and a video's by right-clicking it in the playlist." />
+                                       Text="Set a video's category by right-clicking it in the playlist." />
                             <TextBlock Classes="status" TextWrapping="Wrap" Text="{Binding Problem}"
                                        IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
                         </StackPanel>
@@ -171,7 +171,8 @@
                     <Button Classes="quiet" Content="Stop testing" Command="{Binding TestStreamingCancelCommand}"
                             IsVisible="{Binding IsTesting}" HorizontalAlignment="Center" />
                     <Button Classes="accent go-live" Content="{Binding GoLiveText}" Command="{Binding GoLiveCommand}"
-                            IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                            IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsVisible="{Binding !IsLive}" />
                     <Button Classes="quiet" Content="Cancel" Command="{Binding GoLiveCancelCommand}"
                             IsVisible="{Binding IsBusy}" HorizontalAlignment="Center" />
                 </StackPanel>

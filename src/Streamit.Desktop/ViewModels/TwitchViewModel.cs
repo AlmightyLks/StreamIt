@@ -109,7 +109,7 @@ public partial class TwitchViewModel : ViewModelBase
         Auth.CallAsync(signIn => Client.SearchCategoriesAsync(signIn.AccessToken, query, 10, ct), ct);
 
     /// <summary>What the channel updater works from.</summary>
-    public TwitchSettings Settings(IEnumerable<SourceViewModel> sources) => new(
+    public TwitchSettings Settings() => new(
         ChangeTitle ? TitleTemplate : null,
         ChangeCategory
             ? new TwitchCategories(

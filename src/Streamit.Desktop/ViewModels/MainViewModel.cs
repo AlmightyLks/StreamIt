@@ -21,6 +21,7 @@ public partial class MainViewModel : ViewModelBase
     private readonly Keychain _keychain = new();
     private readonly ILogger _log;
     private CancellationTokenSource? _streamCancellation;
+    private CancellationTokenSource? _statusClear;
     private Task? _streamTask;
     private Livestream? _livestream;
     private bool _streamingCopies;
@@ -35,12 +36,10 @@ public partial class MainViewModel : ViewModelBase
         Live.Setup = Setup;
         Setup.GoLiveRequested += (_, request) => _ = GoLiveAsync(request);
         Setup.CanClearPrepared = () => !IsLive;
+        Setup.CanGoLive = () => !IsLive;
         Live.StopRequested += (_, _) => _ = StopAsync();
 
-        // While live, changing quality applies at once: rebuild the
-        // settings and ask the engine to restart the sender with them. Restarts are debounced:
-        // dragging a slider fires many changes, and each would interrupt the previous restart.
-        // Volume and resolution changes apply at runtime via sendcmd, without a restart.
+        // While live, volume and resolution changes apply at runtime via the engine.
         // Frame rate and bitrate changes are stored but only apply on the next stream start.
         Setup.PropertyChanged += (_, args) =>
         {
@@ -58,8 +57,16 @@ public partial class MainViewModel : ViewModelBase
             {
                 if (Setup.BuildSettings() is { } settings)
                 {
+                    // Switching between copy and re-encode changes the filter chain fundamentally;
+                    // only a restart can add or remove the ZMQ/scale filters. Within re-encode,
+                    // resolution changes go through ZMQ without a restart.
+                    var wasCopying = _livestream.Settings.VideoBitrateKbps is null;
+                    var isCopying = settings.VideoBitrateKbps is null;
                     _livestream.Settings = settings;
-                    _livestream.SetResolution(settings.Resolution);
+                    if (wasCopying != isCopying)
+                        _livestream.RequestRestart();
+                    else
+                        _livestream.SetResolution(settings.Resolution);
                 }
                 return;
             }
@@ -67,13 +74,26 @@ public partial class MainViewModel : ViewModelBase
             if (args.PropertyName is nameof(SetupViewModel.FrameRate) or nameof(SetupViewModel.BitrateText))
             {
                 // These need a restart; store the settings and tell the user they apply on next start.
-                if (Setup.BuildSettings() is { } settings)
-                    _livestream.Settings = settings;
+                // BuildSettings sets Status to a validation error and returns null on invalid input;
+                // only show the hint when the input is valid.
+                if (Setup.BuildSettings() is not { } settings)
+                    return;
+                _livestream.Settings = settings;
                 Setup.Status = "Frame rate and bitrate changes apply on the next stream start.";
+                _statusClear?.Cancel();
+                _statusClear?.Dispose();
+                _statusClear = new CancellationTokenSource();
+                var token = _statusClear.Token;
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(3000);
-                    await Dispatcher.UIThread.InvokeAsync(() => Setup.Status = null);
+                    try
+                    {
+                        await Task.Delay(3000, token);
+                        await Dispatcher.UIThread.InvokeAsync(() => Setup.Status = null);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
                 });
                 return;
             }
@@ -91,7 +111,7 @@ public partial class MainViewModel : ViewModelBase
         Live.ExcludeRequested += (_, video) => Setup.ExcludeVideo(video);
         Live.OriginalOf = Setup.OriginalOf;
         PlayHistory.Changed += Setup.ShowHistory;
-        Setup.Twitch.Changed += (_, _) => _twitch?.SettingsChanged(Setup.Twitch.Settings(Setup.Sources));
+        Setup.Twitch.Changed += (_, _) => _twitch?.SettingsChanged(Setup.Twitch.Settings());
 
         _ = DetectEncoderAsync();
     }
@@ -149,7 +169,7 @@ public partial class MainViewModel : ViewModelBase
             if (request.Destination is StreamDestination.Twitch && Setup.Twitch is { Auth: { } auth, Client: { } client })
             {
                 // Started even with nothing to follow, so turning the title or category on while live takes effect.
-                _twitch = new TwitchChannelUpdater(auth, client, Setup.Twitch.Settings(Setup.Sources), Setup.DescribeAsync, WriteEntry,
+                _twitch = new TwitchChannelUpdater(auth, client, Setup.Twitch.Settings(), Setup.DescribeAsync, WriteEntry,
                     signInHint: "Sign in on the setup page.");
                 _livestream.OnAirChanged += _twitch.OnAir;
                 Live.Twitch = _twitch;
@@ -158,6 +178,7 @@ public partial class MainViewModel : ViewModelBase
             _streamTask = _livestream.StartAsync(request.Resume, _streamCancellation.Token);
             _streamingCopies = request.Converted;
             IsLive = true;
+            Setup.IsLive = true;
             _ = WatchForEndAsync(_streamTask);
             _log.Information("Streaming {Videos} videos to {Destination}", request.Playlist.Count, destination.ToString());
         }
@@ -204,7 +225,9 @@ public partial class MainViewModel : ViewModelBase
 
         _streamCancellation = null;
         _streamTask = null;
-        _livestream?.Cleanup();
+        _statusClear?.Cancel();
+        _statusClear?.Dispose();
+        _statusClear = null;
         _livestream = null;
         if (_twitch is { } twitch)
         {
@@ -215,6 +238,7 @@ public partial class MainViewModel : ViewModelBase
         PlayHistory.Save();
         Setup.ShowHistory();
         IsLive = false;
+        Setup.IsLive = false;
         _log.Information("Stopped.");
     }
 

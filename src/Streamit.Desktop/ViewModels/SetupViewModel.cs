@@ -547,6 +547,10 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isBusy;
 
+    /// <summary>Whether a stream is running; the go-live button disables while it is.</summary>
+    [ObservableProperty]
+    private bool _isLive;
+
     /// <summary>How far converting ahead has got, out of 100; negative while not converting.</summary>
     [ObservableProperty]
     private int _conversionProgress = -1;
@@ -573,6 +577,9 @@ public partial class SetupViewModel : ViewModelBase
 
     /// <summary>Whether clearing the prepared videos is safe right now; while a stream runs it isn't.</summary>
     public Func<bool>? CanClearPrepared { get; set; }
+
+    /// <summary>Whether going live is possible right now; false while a stream runs.</summary>
+    public Func<bool>? CanGoLive { get; set; }
 
     private CancellationTokenSource? _storageRefresh;
 
@@ -1095,11 +1102,16 @@ public partial class SetupViewModel : ViewModelBase
     /// <summary>Lists every source's excluded videos that are still in its folder, keeping their thumbnails.</summary>
     private void ShowExcluded()
     {
-        var known = ExcludedVideos.ToDictionary(video => video.Path, StringComparer.Ordinal);
+        // Overlapping sources (a folder and its subfolder) list the same path; keep one entry per path.
+        var known = ExcludedVideos.GroupBy(video => video.Path, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         ExcludedVideos.Clear();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in Sources)
             foreach (var path in source.Videos.Where(source.Source.Excluded.Contains))
             {
+                if (!seen.Add(path))
+                    continue;
                 if (!known.TryGetValue(path, out var video))
                 {
                     video = new VideoItemViewModel(path, source);
@@ -1154,6 +1166,8 @@ public partial class SetupViewModel : ViewModelBase
     private async Task GoLiveAsync(CancellationToken cancellationToken)
     {
         Status = null;
+        if (CanGoLive?.Invoke() is false)
+            return;
         if (Videos.Count is 0)
         {
             Status = Sources.Count is 0 ? "Add a folder of videos or a YouTube channel, or drag videos in." : "Tick a source with videos in it, or drag some in.";
