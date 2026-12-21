@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -122,6 +123,9 @@ public partial class SetupViewModel : ViewModelBase
 
     /// <summary>Asks where to save an export; null when cancelled. Wired up by the view.</summary>
     public Func<Task<string?>>? PickSaveFile { get; set; }
+
+    /// <summary>Asks which file to import; null when cancelled. Wired up by the view.</summary>
+    public Func<Task<string?>>? PickOpenFile { get; set; }
 
     /// <summary>
     /// Asks whether to include secrets in an export, with the warning shown; false when cancelled
@@ -296,6 +300,52 @@ public partial class SetupViewModel : ViewModelBase
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Status = $"Could not export: {e.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Imports a configuration from a JSON file into the current profile, replacing its settings.
+    /// When the file carries secrets, asks before storing them in the credential store.
+    /// </summary>
+    [RelayCommand]
+    private async Task ImportProfileAsync()
+    {
+        if (IsLive || PickOpenFile is not { } pickFile)
+            return;
+
+        var path = await pickFile();
+        if (path is null)
+            return;
+
+        try
+        {
+            var export = ConfigExporter.Read(path);
+
+            if (Confirm is { } confirm
+                && !await confirm($"Replace the configuration \"{ActiveProfileName}\" with the one from {System.IO.Path.GetFileName(path)}?", "Import", true))
+                return;
+
+            var settings = ConfigExporter.ToAppSettings(export);
+
+            // Secrets in the file go into the credential store only when the user agrees.
+            if (export.Secrets is { } secrets && Confirm is { } confirmSecrets
+                && await confirmSecrets("This file contains a stream key and Twitch sign-in. Store them in your credential store?", "Store secrets", true))
+            {
+                if (secrets.StreamKey is { } key && settings.Destination is { } destination)
+                    await _keychain.SetAsync(destination, key);
+                if (secrets.TwitchSignIn is { } signIn && TwitchSignInStore is { } store)
+                    await store.SaveAsync(signIn, CancellationToken.None);
+            }
+
+            ResetForProfile();
+            Apply(settings);
+            SaveActiveProfile();
+            SourcesChanged?.Invoke(this, EventArgs.Empty);
+            Status = $"Imported from {System.IO.Path.GetFileName(path)}.";
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Status = $"Could not import: {e.Message}";
         }
     }
 

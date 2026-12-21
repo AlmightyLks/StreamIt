@@ -91,6 +91,38 @@ public static class ConfigExporter
         using var file = File.Create(path);
         JsonSerializer.Serialize(file, export, ConfigExportJsonContext.Default.ConfigExport);
     }
+
+    /// <summary>Reads an export from a file. Throws when the file isn't valid.</summary>
+    public static ConfigExport Read(string path)
+    {
+        using var file = File.OpenRead(path);
+        return JsonSerializer.Deserialize(file, ConfigExportJsonContext.Default.ConfigExport)
+            ?? throw new InvalidDataException("The file is not a valid configuration export.");
+    }
+
+    /// <summary>Converts an export back into settings the app can apply.</summary>
+    public static AppSettings ToAppSettings(ConfigExport export) => new()
+    {
+        Destination = export.Destination,
+        Sources = export.Sources,
+        SendUnchanged = export.SendUnchanged,
+        Resolution = export.Resolution,
+        CustomResolution = export.CustomResolution,
+        FrameRate = export.FrameRate,
+        BitrateKbps = export.BitrateKbps,
+        Volume = export.Volume,
+        Resume = export.Resume,
+        ConvertAhead = export.ConvertAhead,
+        ProcessedFolder = export.ProcessedFolder,
+        LoggingEnabled = export.LoggingEnabled,
+        YtDlp = export.YtDlp,
+        TwitchTitle = export.TwitchTitle,
+        TwitchChangeTitle = export.TwitchChangeTitle,
+        TwitchChangeCategory = export.TwitchChangeCategory,
+        TwitchYouTubeGames = export.TwitchYouTubeGames,
+        TwitchFallback = export.TwitchFallback,
+        TwitchVideoCategories = export.TwitchVideoCategories,
+    };
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, IgnoreReadOnlyProperties = true)]

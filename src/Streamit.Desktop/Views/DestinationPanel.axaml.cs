@@ -69,6 +69,17 @@ public partial class DestinationPanel : UserControl
                 });
                 return file?.Path.LocalPath;
             };
+            setup.PickOpenFile = async () =>
+            {
+                if (TopLevel.GetTopLevel(this) is not { } top)
+                    return null;
+                var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                {
+                    Title = "Import configuration",
+                    FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }],
+                });
+                return files.Count > 0 ? files[0].Path.LocalPath : null;
+            };
             setup.ConfirmExportSecrets = async () =>
             {
                 if (TopLevel.GetTopLevel(this) is not Window owner)
