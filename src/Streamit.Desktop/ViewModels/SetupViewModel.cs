@@ -1298,6 +1298,7 @@ public partial class SetupViewModel : ViewModelBase
         {
             var item = Videos[i];
             var output = PreparedPath(prepareFolder, item);
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
             ConversionProgress = i * 100 / Videos.Count;
 
             try

@@ -48,7 +48,9 @@ public static class VideoConvert
 
         if (result.ExitCode != 0)
         {
-            File.Delete(partial);
+            // The partial file may never have been created, e.g. when its folder was missing.
+            if (File.Exists(partial))
+                File.Delete(partial);
             throw new InvalidOperationException($"ffmpeg could not convert {input}: {errors.ToString().Trim()}");
         }
 
