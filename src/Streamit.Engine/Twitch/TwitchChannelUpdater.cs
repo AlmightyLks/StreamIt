@@ -77,6 +77,7 @@ public sealed class TwitchChannelUpdater : IAsyncDisposable
         _auth.SignedInChanged -= OnSignedInChanged;
         await _disposed.CancelAsync();
         await _work;
+        _updating?.Dispose();
         _disposed.Dispose();
     }
 
@@ -94,12 +95,14 @@ public sealed class TwitchChannelUpdater : IAsyncDisposable
         if (_onAir is not { } video || _disposed.IsCancellationRequested)
             return;
 
-        _updating?.Cancel();
+        var oldUpdating = _updating;
+        oldUpdating?.Cancel();
         _updating = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
         var (previous, settings, ct) = (_work, _settings, _updating.Token);
         _work = Task.Run(async () =>
         {
             await previous;
+            oldUpdating?.Dispose(); // The previous update has let go; release its token registrations.
             await UpdateAsync(video, settings, ct);
         });
     }

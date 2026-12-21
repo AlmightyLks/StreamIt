@@ -37,9 +37,8 @@ public sealed record TwitchConfig
     /// Looks every category up on Twitch. A name Twitch doesn't know is left out and said in the problems.
     /// Throws <see cref="TwitchException"/> when Twitch can't be reached or the sign-in is refused, so the caller can try again later.
     /// </summary>
-    /// <param name="sources">The folders and YouTube links the stream plays; any other key is a single video.</param>
     public async Task<(TwitchCategories Categories, IReadOnlyList<string> Problems)> ResolveAsync(
-        TwitchAuth auth, TwitchClient client, IReadOnlyCollection<string> sources, CancellationToken ct)
+        TwitchAuth auth, TwitchClient client, CancellationToken ct)
     {
         List<string> problems = [];
 

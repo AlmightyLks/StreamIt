@@ -87,18 +87,25 @@ public sealed record StreamConfig
         }
 
         var home = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        return config with
+        try
         {
-            Folder = Resolve(config.Folder),
-            Folders = config.Folders?.Select(Resolve).OfType<string>().ToArray(),
-            Exclude = config.Exclude?.Select(Resolve).OfType<string>().ToArray(),
-            YtDlp = config.YtDlp is { } ytDlp && ytDlp.IndexOfAny(['/', '\\']) >= 0 ? Resolve(ytDlp) : config.YtDlp,
-            LogFolder = Resolve(config.LogFolder),
-            PrepareFolder = Resolve(config.PrepareFolder),
-            Twitch = config.Twitch is { Categories: { } categories } twitch
-                ? twitch with { Categories = categories.ToDictionary(pair => IsLink(pair.Key) ? pair.Key : Path.GetFullPath(pair.Key, home), pair => pair.Value) }
-                : config.Twitch,
-        };
+            return config with
+            {
+                Folder = Resolve(config.Folder),
+                Folders = config.Folders?.Select(Resolve).OfType<string>().ToArray(),
+                Exclude = config.Exclude?.Select(Resolve).OfType<string>().ToArray(),
+                YtDlp = config.YtDlp is { } ytDlp && ytDlp.IndexOfAny(['/', '\\']) >= 0 ? Resolve(ytDlp) : config.YtDlp,
+                LogFolder = Resolve(config.LogFolder),
+                PrepareFolder = Resolve(config.PrepareFolder),
+                Twitch = config.Twitch is { Categories: { } categories } twitch
+                    ? twitch with { Categories = categories.ToDictionary(pair => IsLink(pair.Key) ? pair.Key : Path.GetFullPath(pair.Key, home), pair => pair.Value) }
+                    : config.Twitch,
+            };
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new InvalidDataException($"Could not resolve paths in {path}: {e.Message}", e);
+        }
 
         static bool IsLink(string key) => Uri.TryCreate(key, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 
