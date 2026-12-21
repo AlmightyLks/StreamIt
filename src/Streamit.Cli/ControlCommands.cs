@@ -78,6 +78,10 @@ internal static class ControlCommands
             lines.Add($"Next:  {next}");
         if (status is { BitrateKbps: { } bitrate, FrameRate: { } frameRate })
             lines.Add(FormattableString.Invariant($"{bitrate:0} kbit/s, {frameRate:0} fps, {status.DroppedFrames ?? 0} dropped"));
+        if (status.TwitchTitle is not null || status.TwitchCategory is not null)
+            lines.Add($"Twitch: {string.Join(" · ", new[] { status.TwitchTitle, status.TwitchCategory }.OfType<string>())}");
+        if (status.TwitchProblem is { } problem)
+            lines.Add($"Twitch: {problem}");
         return string.Join(Environment.NewLine, lines);
     }
 

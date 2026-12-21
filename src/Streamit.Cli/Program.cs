@@ -8,6 +8,7 @@ using Streamit.Engine;
 using Streamit.Engine.Control;
 using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
+using Streamit.Engine.Twitch;
 using Streamit.Engine.YouTube;
 
 const string YouTubeKeyVariable = "STREAMIT_YOUTUBE_KEY";
@@ -59,7 +60,7 @@ var ytDlpOption = new Option<string?>("--yt-dlp")
 
 var configOption = new Option<string?>("--config")
 {
-    Description = "JSON file with folder, folders, exclude, youTube, youTubeMode, ytDlp, destination, port, bitrate, resolution, fps, prepareFolder and logFolder. Options given here win over it",
+    Description = "JSON file with folder, folders, exclude, youTube, youTubeMode, ytDlp, destination, port, bitrate, resolution, fps, prepareFolder, logFolder and twitch. Options given here win over it",
 };
 
 var portOption = new Option<int?>("--port")
@@ -113,6 +114,16 @@ var logFolderOption = new Option<string?>("--log-folder")
     Description = "Where to write log files, one per day; the newest 14 are kept",
 };
 
+var titleOption = new Option<string?>("--title")
+{
+    Description = "When streaming to Twitch, set the stream's title for each video from this, with {video} and {source} in it. Needs streamit twitch login",
+};
+
+var categoryOption = new Option<string?>("--category")
+{
+    Description = $"When streaming to Twitch, the category for videos the config file gives none. Default: {TwitchConfig.AlwaysOn}",
+};
+
 var nameOption = ControlCommands.NameOption("What to call this stream, to run several at once and pick one with status, skip and stop");
 
 var runCommand = new Command("run", "Stream until stopped, with Ctrl+C or the stop command")
@@ -131,6 +142,8 @@ var runCommand = new Command("run", "Stream until stopped, with Ctrl+C or the st
     fpsOption,
     prepareOption,
     logFolderOption,
+    titleOption,
+    categoryOption,
     nameOption,
 };
 
@@ -160,6 +173,9 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             Fps = parseResult.GetValue(fpsOption),
             PrepareFolder = parseResult.GetValue(prepareOption),
             LogFolder = parseResult.GetValue(logFolderOption),
+            Twitch = new TwitchConfig { Title = parseResult.GetValue(titleOption), Category = parseResult.GetValue(categoryOption) } is { IsUsed: true } twitchOptions
+                ? twitchOptions
+                : null,
         };
         config = configPath is null ? commandLine : commandLine.Over(StreamConfig.Load(configPath));
 
@@ -218,8 +234,14 @@ runCommand.SetAction(async (parseResult, interrupted) =>
     }, entry.Template, entry.Values);
 
     List<YouTubeDownloader> downloaders = [];
+    Dictionary<string, (string Link, YouTubeDownloader Downloader)> downloadFolders = [];
     List<YouTubeSource> youTubeSources = [];
+    List<FolderSource> ownFolders = [.. sources]; // The folders given, before downloaded YouTube videos join them
+    string[]? outputs = null;
     Livestream? livestream = null;
+    TwitchFollower? twitch = null;
+    using var youTubeGameHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+    var youTubeGames = new YouTubeGames(youTubeGameHttp);
     DateTimeOffset? startedAt = null;
     var destinationName = destination switch
     {
@@ -299,6 +321,7 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             downloader.Failed += reason => log.Warning("YouTube: {Reason}", reason);
             downloader.Start();
             downloaders.Add(downloader);
+            downloadFolders[Path.GetFullPath(folder)] = (link, downloader);
             sources.Add(new FolderSource(folder));
         }
 
@@ -332,7 +355,7 @@ runCommand.SetAction(async (parseResult, interrupted) =>
         {
             // One folder converts straight into the prepare folder; several each get a folder of their own in it.
             var prepared = Path.GetFullPath(prepareFolder);
-            var outputs = sources.Count is 1 ? [prepared] : PreparedFolders(prepared, sources);
+            outputs = sources.Count is 1 ? [prepared] : PreparedFolders(prepared, sources);
             var preparedSources = new List<FolderSource>();
             for (var i = 0; i < sources.Count; i++)
             {
@@ -362,6 +385,17 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             Log = WriteEntry,
             YtDlp = ytDlp,
         };
+
+        // The Twitch channel's title and category follow each video, when asked for and streaming to Twitch.
+        if (config.Twitch is { IsUsed: true } twitchConfig)
+        {
+            if (destination is TwitchDestination)
+                twitch = TwitchFollower.Start(twitchConfig, [.. ownFolders.Select(folder => folder.Path), .. config.YouTube ?? []], DescribeAsync, WriteEntry);
+            else
+                log.Warning("The Twitch title and category are only set when streaming to Twitch.");
+            if (twitch is not null)
+                livestream.OnAirChanged += twitch.OnAir;
+        }
 
         startedAt = DateTimeOffset.Now;
         try
@@ -412,6 +446,8 @@ runCommand.SetAction(async (parseResult, interrupted) =>
     }
     finally
     {
+        if (twitch is not null)
+            await twitch.DisposeAsync();
         foreach (var downloader in downloaders)
             downloader.Dispose();
         foreach (var youTubeSource in youTubeSources)
@@ -422,8 +458,9 @@ runCommand.SetAction(async (parseResult, interrupted) =>
 
     async Task<StreamStatus> GetStatusAsync(CancellationToken ct)
     {
+        var channel = twitch?.Last;
         if (livestream is not { } stream)
-            return new StreamStatus { Destination = destinationName };
+            return new StreamStatus { Destination = destinationName, TwitchProblem = channel?.Problem };
 
         var (onAir, numbers) = (stream.NowPlaying, stream.GetStatistics());
         var next = onAir is { } playing
@@ -443,6 +480,9 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             FrameRate = numbers.FrameRate,
             DroppedFrames = numbers.DroppedFrames,
             IsDownloadTooSlow = stream.IsDownloadTooSlow,
+            TwitchTitle = channel?.Title,
+            TwitchCategory = channel?.Category?.Name,
+            TwitchProblem = channel?.Problem,
         };
     }
 
@@ -452,9 +492,48 @@ runCommand.SetAction(async (parseResult, interrupted) =>
 
     string TitleOf(string video) =>
         Listed(video)?.Title ?? (YtDlp.IsWebAddress(video) ? video : Path.GetFileNameWithoutExtension(video));
+
+
+    // A video as the config names it: a converted copy stands for its original, a downloaded YouTube video for its link.
+    async Task<VideoInfo> DescribeAsync(string video, bool withGame, CancellationToken ct)
+    {
+        foreach (var streamedSource in youTubeSources)
+            if (streamedSource.Listing is { } listing && listing.Videos.FirstOrDefault(listed => listed.Url == video) is { } streamedVideo)
+                return new VideoInfo(video, streamedVideo.Title, streamedSource.Url, listing.Title, withGame ? await GameOfAsync(streamedVideo, ct) : null);
+
+        var original = OriginalOf(video);
+        if (Path.GetDirectoryName(original) is { } folder && downloadFolders.TryGetValue(folder, out var download)
+            && YouTubeIdOf(original) is { } id && download.Downloader.Listing is { } downloaded
+            && downloaded.Videos.FirstOrDefault(listed => listed.Id == id) is { } downloadedVideo)
+            return new VideoInfo(downloadedVideo.Url, downloadedVideo.Title, download.Link, downloaded.Title, withGame ? await GameOfAsync(downloadedVideo, ct) : null);
+
+        var source = ownFolders.FirstOrDefault(own => IsInside(own.Path, original));
+        return new VideoInfo(original, Path.GetFileNameWithoutExtension(original), source?.Path, source is null ? null : Path.GetFileName(source.Path));
+    }
+
+    // The original of a converted copy, found by its place in the folder and its name without the extension; the video itself otherwise.
+    string OriginalOf(string video)
+    {
+        for (var i = 0; outputs is not null && i < outputs.Length; i++)
+        {
+            if (!IsInside(outputs[i], video))
+                continue;
+            var relative = Path.GetRelativePath(outputs[i], video);
+            var folder = Path.Combine(sources[i].Path, Path.GetDirectoryName(relative) ?? "");
+            var stem = Path.GetFileNameWithoutExtension(relative);
+            return Directory.Exists(folder)
+                ? Directory.EnumerateFiles(folder).FirstOrDefault(file => Path.GetFileNameWithoutExtension(file) == stem) ?? video
+                : video;
+        }
+        return video;
+    }
+
+    async Task<string?> GameOfAsync(YouTubeVideo video, CancellationToken ct) =>
+        config.Twitch?.YouTubeGames is false ? null
+        : video.Game ?? await youTubeGames.GetAsync(video.Id, ct);
 });
 
-var rootCommand = new RootCommand("Streams folders of videos, and YouTube channels and playlists, as one continuous livestream") { runCommand };
+var rootCommand = new RootCommand("Streams folders of videos, and YouTube channels and playlists, as one continuous livestream") { runCommand, TwitchCommands.Create() };
 foreach (var command in ControlCommands.Create())
     rootCommand.Add(command);
 
@@ -474,3 +553,10 @@ static string[] PreparedFolders(string prepared, IReadOnlyList<FolderSource> sou
         return Path.Combine(prepared, unique);
     })];
 }
+
+static bool IsInside(string folder, string path) =>
+    Path.GetRelativePath(folder, path) is var relative && relative is not ("." or "..") && !relative.StartsWith($"..{Path.DirectorySeparatorChar}") && !Path.IsPathRooted(relative);
+
+// The id downloaded videos carry at the end of their names, like "2026-01-02 Title [dQw4w9WgXcQ]".
+static string? YouTubeIdOf(string file) =>
+    Path.GetFileNameWithoutExtension(file) is [.., '[', _, _, _, _, _, _, _, _, _, _, _, ']'] name ? name[^12..^1] : null;
