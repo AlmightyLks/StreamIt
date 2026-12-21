@@ -12,6 +12,7 @@ namespace Streamit.Desktop.Services;
 public sealed record ConfigExport(
     string? Destination,
     SavedSource[]? Sources,
+    string[]? VideoOrder,
     bool? SendUnchanged,
     string? Resolution,
     string? CustomResolution,
@@ -67,6 +68,7 @@ public static class ConfigExporter
         return new ConfigExport(
             settings.Destination,
             settings.Sources,
+            settings.VideoOrder,
             settings.SendUnchanged,
             settings.Resolution,
             settings.CustomResolution,
@@ -108,6 +110,7 @@ public static class ConfigExporter
     {
         Destination = export.Destination,
         Sources = export.Sources,
+        VideoOrder = export.VideoOrder,
         SendUnchanged = export.SendUnchanged,
         Resolution = export.Resolution,
         CustomResolution = export.CustomResolution,

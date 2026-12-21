@@ -506,12 +506,46 @@ public partial class SetupViewModel : ViewModelBase
 
             await Task.WhenAll(tasks);
             RestoreCopies();
+            ApplyVideoOrder(settings.VideoOrder);
         }
         finally
         {
             _loadingSaved = false;
             LoadingChanged();
         }
+    }
+
+    /// <summary>
+    /// Rearranges the playlist into the saved play order. Videos in the saved order take their
+    /// places; ones not listed (new since the save) keep their relative order at the end; listed
+    /// ones gone from disk are simply absent. Does nothing when the order already matches.
+    /// </summary>
+    private void ApplyVideoOrder(string[]? order)
+    {
+        if (order is null || order.Length == 0 || Videos.Count < 2)
+            return;
+
+        var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < order.Length; i++)
+            rank.TryAdd(order[i], i);
+
+        var ordered = Videos
+            .Select((video, index) => (Video: video, Index: index))
+            .OrderBy(x => rank.TryGetValue(x.Video.Path, out var r) ? r : int.MaxValue)
+            .ThenBy(x => x.Index)
+            .Select(x => x.Video)
+            .ToList();
+
+        // Already in order; nothing to do.
+        if (ordered.SequenceEqual(Videos))
+            return;
+
+        ChangeManyVideos(() =>
+        {
+            Videos.Clear();
+            foreach (var video in ordered)
+                Videos.Add(video);
+        });
     }
 
     /// <summary>
@@ -594,6 +628,7 @@ public partial class SetupViewModel : ViewModelBase
             Sources = [.. Sources.Select(source => source.IsYouTube
                 ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs, source.AutoUpdate)
                 : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded], AutoUpdate: source.AutoUpdate))],
+            VideoOrder = Videos.Count > 0 ? [.. Videos.Select(video => video.Path)] : null,
             SendUnchanged = unchanged,
             Resolution = resolution,
             CustomResolution = customResolution,

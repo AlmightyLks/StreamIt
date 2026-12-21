@@ -20,6 +20,10 @@ public sealed record AppSettings
 
     /// <summary>The folders the playlist draws from, whether each is ticked, and what is left out of it.</summary>
     public SavedSource[]? Sources { get; init; }
+
+    /// <summary>The videos' play order as paths, so a hand-arranged playlist survives restarts.
+    /// Videos not listed (new since the save) join at the end; listed ones gone from disk are skipped.</summary>
+    public string[]? VideoOrder { get; init; }
     public bool? SendUnchanged { get; init; }
     public string? Resolution { get; init; }
     public string? CustomResolution { get; init; }
