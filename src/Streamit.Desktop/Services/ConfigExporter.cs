@@ -77,7 +77,6 @@ public static class ConfigExporter
                 Folder = Rel(s.Folder),
                 Excluded = s.Excluded.Select(e => Rel(e) ?? e).ToArray(),
             }).ToArray(),
-            VideoOrder = settings.VideoOrder?.Select(v => Rel(v) ?? v).ToArray(),
             ProcessedFolder = Rel(settings.ProcessedFolder),
             TwitchVideoCategories = settings.TwitchVideoCategories?.ToDictionary(
                 pair => Rel(pair.Key) ?? pair.Key,
@@ -104,7 +103,6 @@ public static class ConfigExporter
                 Folder = Abs(s.Folder),
                 Excluded = s.Excluded.Select(e => Abs(e) ?? e).ToArray(),
             }).ToArray(),
-            VideoOrder = settings.VideoOrder?.Select(v => Abs(v) ?? v).ToArray(),
             ProcessedFolder = Abs(settings.ProcessedFolder),
             TwitchVideoCategories = settings.TwitchVideoCategories?.ToDictionary(
                 pair => Abs(pair.Key) ?? pair.Key,

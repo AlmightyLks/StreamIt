@@ -544,18 +544,68 @@ public partial class SetupViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// The saved play order as source-indexed entries: a file name within its source folder, or a
+    /// YouTube video id. Videos added by hand get source -1 with their full path or URL.
+    /// </summary>
+    private VideoOrderEntry ToOrderEntry(VideoItemViewModel video)
+    {
+        if (video.Source is not { } source)
+            return new VideoOrderEntry(-1, video.Path);
+
+        var index = Sources.IndexOf(source);
+        if (index < 0)
+            return new VideoOrderEntry(-1, video.Path);
+
+        if (source.IsYouTube)
+            return new VideoOrderEntry(index, YouTubeIdOf(video.Path) ?? video.Path);
+
+        return new VideoOrderEntry(index, Path.GetRelativePath(source.Folder ?? "", video.Path));
+    }
+
+    /// <summary>The YouTube video id out of a watch URL, or null when the path isn't one.</summary>
+    private static string? YouTubeIdOf(string path)
+    {
+        if (!path.Contains("youtube.com/watch", StringComparison.OrdinalIgnoreCase)
+            && !path.Contains("youtu.be/", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (Uri.TryCreate(path, UriKind.Absolute, out var uri))
+        {
+            var query = uri.Query;
+            var vStart = query.IndexOf("v=", StringComparison.Ordinal);
+            if (vStart >= 0)
+            {
+                var id = query[(vStart + 2)..].Split('&')[0];
+                if (id.Length > 0)
+                    return id;
+            }
+
+            // youtu.be/VIDEO_ID format.
+            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length > 0 && uri.Host.Contains("youtu.be", StringComparison.OrdinalIgnoreCase))
+                return segments[0];
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Rearranges the playlist into the saved play order. Videos in the saved order take their
     /// places; ones not listed (new since the save) keep their relative order at the end; listed
     /// ones gone from disk are simply absent. Does nothing when the order already matches.
     /// </summary>
-    private void ApplyVideoOrder(string[]? order)
+    private void ApplyVideoOrder(VideoOrderEntry[]? order)
     {
         if (order is null || order.Length == 0 || Videos.Count < 2)
             return;
 
+        // Resolve each entry to the full path or URL the playlist knows it by.
         var rank = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < order.Length; i++)
-            rank.TryAdd(order[i], i);
+        {
+            var full = ResolveOrderEntry(order[i]);
+            if (full is not null)
+                rank.TryAdd(full, i);
+        }
 
         var ordered = Videos
             .Select((video, index) => (Video: video, Index: index))
@@ -574,6 +624,19 @@ public partial class SetupViewModel : ViewModelBase
             foreach (var video in ordered)
                 Videos.Add(video);
         });
+    }
+
+    /// <summary>The full path or URL an order entry refers to, or null when its source is gone.</summary>
+    private string? ResolveOrderEntry(VideoOrderEntry entry)
+    {
+        if (entry.Source < 0 || entry.Source >= Sources.Count)
+            return entry.Source < 0 ? entry.Id : null;
+
+        var source = Sources[entry.Source];
+        if (source.IsYouTube)
+            return $"https://www.youtube.com/watch?v={entry.Id}";
+
+        return source.Folder is { } folder ? Path.Combine(folder, entry.Id) : null;
     }
 
     /// <summary>
@@ -656,7 +719,7 @@ public partial class SetupViewModel : ViewModelBase
             Sources = [.. Sources.Select(source => source.IsYouTube
                 ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs, source.AutoUpdate)
                 : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded], AutoUpdate: source.AutoUpdate))],
-            VideoOrder = Videos.Count > 0 ? [.. Videos.Select(video => video.Path)] : null,
+            VideoOrder = Videos.Count > 0 ? [.. Videos.Select(ToOrderEntry)] : null,
             SendUnchanged = unchanged,
             Resolution = resolution,
             CustomResolution = customResolution,

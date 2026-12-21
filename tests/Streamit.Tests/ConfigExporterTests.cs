@@ -19,13 +19,11 @@ public sealed class ConfigExporterTests : IDisposable
         var settings = new AppSettings
         {
             Sources = [new SavedSource(videos, true, [])],
-            VideoOrder = [_folder.PathTo("videos/a.mp4")],
         };
 
         var result = ConfigExporter.RelativizePaths(settings, _folder.Path);
 
         result.Sources![0].Folder.ShouldBe("videos");
-        result.VideoOrder![0].ShouldBe(Path.Combine("videos", "a.mp4"));
     }
 
     [TestMethod]
@@ -58,14 +56,12 @@ public sealed class ConfigExporterTests : IDisposable
         var settings = new AppSettings
         {
             Sources = [new SavedSource("videos", true, ["videos/bad.mp4"])],
-            VideoOrder = ["videos/a.mp4"],
         };
 
         var result = ConfigExporter.ResolvePaths(settings, _folder.Path);
 
         result.Sources![0].Folder.ShouldBe(_folder.PathTo("videos"));
         result.Sources![0].Excluded[0].ShouldBe(_folder.PathTo("videos/bad.mp4"));
-        result.VideoOrder![0].ShouldBe(_folder.PathTo("videos/a.mp4"));
     }
 
     [TestMethod]
@@ -89,7 +85,6 @@ public sealed class ConfigExporterTests : IDisposable
         var original = new AppSettings
         {
             Sources = [new SavedSource(videos, true, [_folder.PathTo("videos/bad.mp4")])],
-            VideoOrder = [_folder.PathTo("videos/a.mp4")],
             ProcessedFolder = _folder.PathTo("processed"),
         };
 
@@ -98,7 +93,6 @@ public sealed class ConfigExporterTests : IDisposable
 
         resolved.Sources![0].Folder.ShouldBe(original.Sources![0].Folder);
         resolved.Sources![0].Excluded[0].ShouldBe(original.Sources![0].Excluded[0]);
-        resolved.VideoOrder![0].ShouldBe(original.VideoOrder![0]);
         resolved.ProcessedFolder.ShouldBe(original.ProcessedFolder);
     }
 
@@ -117,5 +111,60 @@ public sealed class ConfigExporterTests : IDisposable
         var result = ConfigExporter.RelativizePaths(settings, _folder.Path);
 
         result.TwitchVideoCategories!.Keys.Single().ShouldBe(Path.Combine("videos", "a.mp4"));
+    }
+
+    [TestMethod]
+    public void VideoOrder_NewFormat_RoundTrips()
+    {
+        var path = _folder.PathTo("config.json");
+        var settings = new AppSettings
+        {
+            VideoOrder =
+            [
+                new VideoOrderEntry(0, "index (1).mp4"),
+                new VideoOrderEntry(1, "x64_qHDUbew"),
+                new VideoOrderEntry(-1, "/home/user/manual.mp4"),
+            ],
+        };
+
+        ConfigExporter.Write(settings, path);
+        var parsed = ConfigExporter.Read(path);
+
+        parsed.VideoOrder!.Length.ShouldBe(3);
+        parsed.VideoOrder[0].ShouldBe(new VideoOrderEntry(0, "index (1).mp4"));
+        parsed.VideoOrder[1].ShouldBe(new VideoOrderEntry(1, "x64_qHDUbew"));
+        parsed.VideoOrder[2].ShouldBe(new VideoOrderEntry(-1, "/home/user/manual.mp4"));
+    }
+
+    [TestMethod]
+    public void VideoOrder_LegacyStringArray_ReadsAsSourceMinusOne()
+    {
+        var path = _folder.PathTo("legacy.json");
+        File.WriteAllText(path, """
+            {
+              "videoOrder": [
+                "/home/wholesome/Videos/test/index (1).mp4",
+                "https://www.youtube.com/watch?v=x64_qHDUbew"
+              ]
+            }
+            """);
+
+        var parsed = ConfigExporter.Read(path);
+
+        parsed.VideoOrder!.Length.ShouldBe(2);
+        parsed.VideoOrder[0].ShouldBe(new VideoOrderEntry(-1, "/home/wholesome/Videos/test/index (1).mp4"));
+        parsed.VideoOrder[1].ShouldBe(new VideoOrderEntry(-1, "https://www.youtube.com/watch?v=x64_qHDUbew"));
+    }
+
+    [TestMethod]
+    public void VideoOrder_Null_RoundTrips()
+    {
+        var path = _folder.PathTo("config.json");
+        var settings = new AppSettings { VideoOrder = null };
+
+        ConfigExporter.Write(settings, path);
+        var parsed = ConfigExporter.Read(path);
+
+        parsed.VideoOrder.ShouldBeNull();
     }
 }

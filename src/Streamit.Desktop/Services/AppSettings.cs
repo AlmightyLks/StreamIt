@@ -19,9 +19,12 @@ public sealed record AppSettings
     /// <summary>The folders the playlist draws from, whether each is ticked, and what is left out of it.</summary>
     public SavedSource[]? Sources { get; init; }
 
-    /// <summary>The videos' play order as paths, so a hand-arranged playlist survives restarts.
-    /// Videos not listed (new since the save) join at the end; listed ones gone from disk are skipped.</summary>
-    public string[]? VideoOrder { get; init; }
+    /// <summary>The videos' play order. Each entry names its source by index and the video's id
+    /// within it — a file name for folder sources, a video id for YouTube ones. This keeps the
+    /// order portable: move the sources and the order follows. A source index of -1 means the
+    /// id is a full path or URL (legacy format or a video added by hand).</summary>
+    [JsonConverter(typeof(VideoOrderEntryArrayConverter))]
+    public VideoOrderEntry[]? VideoOrder { get; init; }
     public bool? SendUnchanged { get; init; }
     public string? Resolution { get; init; }
     public string? CustomResolution { get; init; }
@@ -104,6 +107,81 @@ public sealed record SavedSource(
     string? Title = null,
     [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeTabs>))] YouTubeTabs? Tabs = null,
     bool? AutoUpdate = null);
+
+/// <summary>
+/// One entry in the saved play order: which source the video belongs to, and its id within that
+/// source. A source index of -1 means <see cref="Id"/> is a full path or URL — the legacy format
+/// or a video that was added by hand rather than from a source.
+/// </summary>
+public sealed record VideoOrderEntry(int Source, string Id);
+
+/// <summary>
+/// Reads the play order in either format: the current one (objects with source and id) and the
+/// legacy one (a flat array of full paths or URLs, mapped to source -1).
+/// </summary>
+public sealed class VideoOrderEntryArrayConverter : JsonConverter<VideoOrderEntry[]?>
+{
+    public override VideoOrderEntry[]? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+            return null;
+
+        if (reader.TokenType != JsonTokenType.StartArray)
+            throw new JsonException("Expected an array for videoOrder.");
+
+        var entries = new List<VideoOrderEntry>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                // Legacy format: a full path or URL.
+                entries.Add(new VideoOrderEntry(-1, reader.GetString()!));
+            }
+            else if (reader.TokenType == JsonTokenType.StartObject)
+            {
+                var source = -1;
+                string? id = null;
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+                {
+                    if (reader.TokenType != JsonTokenType.PropertyName)
+                        continue;
+                    var property = reader.GetString();
+                    reader.Read();
+                    if (property == "source" && reader.TokenType == JsonTokenType.Number)
+                        source = reader.GetInt32();
+                    else if (property == "id" && reader.TokenType == JsonTokenType.String)
+                        id = reader.GetString();
+                }
+                if (id is not null)
+                    entries.Add(new VideoOrderEntry(source, id));
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+        return entries.ToArray();
+    }
+
+    public override void Write(Utf8JsonWriter writer, VideoOrderEntry[]? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        writer.WriteStartArray();
+        foreach (var entry in value)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("source", entry.Source);
+            writer.WriteString("id", entry.Id);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(AppSettings))]
