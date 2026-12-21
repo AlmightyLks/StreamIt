@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Text;
 using CliWrap;
 using CliWrap.Buffered;
+using NetMQ;
+using NetMQ.Sockets;
 using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
 using Streamit.Engine.YouTube;
@@ -56,9 +58,6 @@ public class Livestream
     /// <summary>Wait before restarting a failed stream. Fixed, not exponential.</summary>
     internal TimeSpan FirstRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
 
-    /// <summary>A stream that ran this long before failing counts as healthy, so the waits start over.</summary>
-    internal TimeSpan HealthyAfter { get; init; } = TimeSpan.FromSeconds(60);
-
     /// <summary>A stream whose time doesn't move forward for this long counts as stalled and is restarted.</summary>
     internal TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
@@ -78,23 +77,6 @@ public class Livestream
         running = true;
         lastOnAir = null; // A new start announces its first video, even one that was on air when the last run ended
         restarting = false;
-        // asendcmd/sendcmd need their commands files to exist and contain at least one command.
-        try
-        {
-            var initialVolume = Math.Clamp(Settings.VolumePercent, 0, 100) / 100.0;
-            File.WriteAllText(_audioCommandsFile,
-                $"0-999999 volume volume {initialVolume.ToString("0.###", CultureInfo.InvariantCulture)};\n");
-
-            var videoCommands = "";
-            if (Settings.Resolution is { Width: var w, Height: var h })
-                videoCommands = $"0-999999 scale w {w};\n0-999999 scale h {h};\n";
-            else
-                videoCommands = "0-999999 scale w 0;\n"; // Placeholder; no resolution set
-            File.WriteAllText(_videoCommandsFile, videoCommands);
-        }
-        catch (IOException)
-        {
-        }
         try
         {
             await KeepStreamingAsync(resume, cancellationToken);
@@ -107,12 +89,9 @@ public class Livestream
 
     private async Task KeepStreamingAsync(ResumePoint? resume, CancellationToken cancellationToken)
     {
-        var failuresInARow = 0;
-
         while (true)
         {
             var session = new Session(resume, ReadRate) { OnAirChanged = RaiseOnAirChanged };
-            var started = Stopwatch.GetTimestamp();
 
             if (await RunSessionAsync(session, cancellationToken) is not { } failure)
                 return;
@@ -126,7 +105,6 @@ public class Livestream
             }
 
             restarting = true;
-            failuresInARow = Stopwatch.GetElapsedTime(started) >= HealthyAfter ? 1 : failuresInARow + 1;
             resume = session.GetResumePoint();
 
             var delay = FirstRetryDelay;
@@ -152,6 +130,7 @@ public class Livestream
     private async Task<string?> RunSessionAsync(Session session, CancellationToken cancellationToken)
     {
         currentSession = session;
+        _zmqPort += 2; // A fresh port pair per session, so a restarted ffmpeg never inherits a stale connection
         var hasVideos = true;
         var stalled = false;
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -244,7 +223,7 @@ public class Livestream
         ? [
             .. Settings.Encoder.GetGlobalArguments(),   // The GPU device, when the encoder needs one
             .. Settings.Encoder.GetEncodeArguments(kbps), // Re-encode as H.264 at a constant bitrate
-            .. Settings.Encoder.GetFilterArguments(Settings.Resolution, Settings.FrameRate, _videoCommandsFile), // Fixed size and frame rate, if set
+            .. Settings.Encoder.GetFilterArguments(Settings.Resolution, Settings.FrameRate, _zmqPort), // Fixed size and frame rate, if set
         ]
         : [
             "-c:v", "copy",                                 // Pass video through unchanged
@@ -771,11 +750,15 @@ public class Livestream
         return true;
     }
 
-    /// <summary>The file where video commands are written for <see cref="SetResolution"/>.</summary>
-    private readonly string _videoCommandsFile = Path.Combine(Path.GetTempPath(), $"streamit-video-{Guid.NewGuid():N}.txt");
+    /// <summary>
+    /// The TCP port the current sender session's ffmpeg binds its ZMQ command sockets to.
+    /// Incremented for each session so a restarted ffmpeg never inherits a stale connection.
+    /// Video commands go to this port; audio commands go to <see cref="ZmqAudioPort"/>.
+    /// </summary>
+    private volatile int _zmqPort = new Random().Next(20000, 40000);
 
-    /// <summary>The file where audio commands are written for <see cref="SetVolume"/>.</summary>
-    private readonly string _audioCommandsFile = Path.Combine(Path.GetTempPath(), $"streamit-audio-{Guid.NewGuid():N}.txt");
+    /// <summary>The ZMQ port for audio commands; one above the video port so the two filters don't collide.</summary>
+    private int ZmqAudioPort => _zmqPort + 1;
 
     /// <summary>
     /// The sender's sound: always turned down to <see cref="LivestreamSettings.VolumePercent"/> and encoded
@@ -784,9 +767,10 @@ public class Livestream
     private IEnumerable<string> GetAudioArguments()
     {
         var volume = Math.Clamp(Settings.VolumePercent, 0, 100) / 100.0;
+        // The ZMQ bind address needs its colons escaped for the ffmpeg filter parser: each : becomes \\:.
         return
         [
-            "-af", $"asendcmd=f='{_audioCommandsFile}',volume={volume.ToString("0.##", CultureInfo.InvariantCulture)}",
+            "-af", $"azmq=b=tcp\\\\:\\\\//127.0.0.1\\\\:{ZmqAudioPort},volume={volume.ToString("0.##", CultureInfo.InvariantCulture)}",
             "-c:a", "aac",
             "-b:a", $"{VideoConvert.AudioBitrateKbps}k",
         ];
@@ -794,57 +778,65 @@ public class Livestream
 
     /// <summary>
     /// Changes the stream's volume at runtime, without restarting the sender. The change takes
-    /// effect on the next audio chunk ffmpeg processes.
+    /// effect on the next audio frame ffmpeg processes, sent over the ZMQ command socket.
     /// </summary>
     public void SetVolume(int percent)
     {
         percent = Math.Clamp(percent, 0, 100);
         Settings.VolumePercent = percent;
-        var command = $"0-999999 volume volume {(percent / 100.0).ToString("0.###", CultureInfo.InvariantCulture)};\n";
-        try
-        {
-            File.AppendAllText(_audioCommandsFile, command);
-        }
-        catch (IOException)
-        {
-            // The file may not exist yet; ffmpeg creates it on first read.
-        }
+        SendZmqCommand(ZmqAudioPort, $"volume volume {(percent / 100.0).ToString("0.###", CultureInfo.InvariantCulture)}");
     }
 
-    /// <summary>Deletes the commands files. Called when the stream stops.</summary>
-    public void Cleanup()
+    /// <summary>
+    /// Sends one command to the current sender's ffmpeg over its ZMQ socket, on a background thread
+    /// so the caller (the UI) never blocks on the network. A fresh request socket per command keeps
+    /// the REQ/REP state consistent across sender restarts. The reply is not read; the command either
+    /// applied or didn't, and the next command uses a new socket. Silently ignored when no sender is
+    /// running or the command fails.
+    /// </summary>
+    private void SendZmqCommand(int port, string command)
+    {
+        if (!running)
+            return;
+
+        Task.Run(() => SendZmqCommandCore(port, command));
+    }
+
+    /// <summary>
+    /// The blocking send itself, separated so tests can call it directly. Swallows every exception:
+    /// the sender may not have bound the socket yet, or may have just restarted.
+    /// </summary>
+    internal void SendZmqCommandCore(int port, string command)
     {
         try
         {
-            if (File.Exists(_videoCommandsFile))
-                File.Delete(_videoCommandsFile);
-            if (File.Exists(_audioCommandsFile))
-                File.Delete(_audioCommandsFile);
+            using var socket = new RequestSocket();
+            socket.Options.Linger = TimeSpan.Zero;
+            socket.Connect($"tcp://127.0.0.1:{port}");
+            socket.TrySendFrame(TimeSpan.FromMilliseconds(500), command);
         }
-        catch (IOException)
+        catch (Exception)
         {
         }
     }
 
     /// <summary>
     /// Changes the stream's resolution at runtime, without restarting the sender. The change takes
-    /// effect on the next video chunk ffmpeg processes. Note: stretches the video, since the pad
-    /// filter (used for black bars) does not support runtime commands.
+    /// effect on the next video frame ffmpeg processes, sent over the ZMQ command socket.
+    /// Note: stretches the video, since the pad filter (used for black bars) does not support runtime commands.
+    /// Odd dimensions are rejected: H.264 encoders require even width and height.
     /// </summary>
     public void SetResolution(VideoSize? resolution)
     {
+        if (resolution is { Width: var w, Height: var h } && (w % 2 != 0 || h % 2 != 0))
+            throw new ArgumentException($"Resolution {w}x{h} has odd dimensions; H.264 requires even ones.", nameof(resolution));
+
         Settings.Resolution = resolution;
-        if (resolution is not { Width: var w, Height: var h })
+        if (resolution is not { Width: var w2, Height: var h2 })
             return;
 
-        var command = $"0-999999 scale w {w};\n0-999999 scale h {h};\n";
-        try
-        {
-            File.AppendAllText(_videoCommandsFile, command);
-        }
-        catch (IOException)
-        {
-        }
+        SendZmqCommand(_zmqPort, $"scale w {w2}");
+        SendZmqCommand(_zmqPort, $"scale h {h2}");
     }
 
     /// <summary>A video ready to play: what ffmpeg reads for it, and its streams' spans.</summary>

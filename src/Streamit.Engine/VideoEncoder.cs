@@ -154,15 +154,16 @@ public sealed record VideoEncoder(string Name)
     /// The filters that make every video one size and frame rate, then upload the frames to the GPU
     /// when the encoder needs them there.
     /// </summary>
-    internal IEnumerable<string> GetFilterArguments(VideoSize? resolution, int? frameRate, string? commandsFile = null)
+    internal IEnumerable<string> GetFilterArguments(VideoSize? resolution, int? frameRate, int? zmqPort = null)
     {
         var filters = new List<string>();
 
-        if (commandsFile is not null && resolution is { Width: var w, Height: var h })
+        if (zmqPort is { } port && resolution is { Width: var w, Height: var h })
         {
-            // Runtime-capable: scale with explicit dimensions, sendcmd for live changes.
+            // Runtime-capable: scale with explicit dimensions, ZMQ for live changes.
             // Note: stretches instead of preserving aspect ratio, since pad doesn't support commands.
-            filters.Add($"sendcmd=f='{commandsFile}'");
+            // The ZMQ bind address needs its colons escaped for the ffmpeg filter parser: each : becomes \\:.
+            filters.Add($"zmq=b=tcp\\\\:\\\\//127.0.0.1\\\\:{port}");
             filters.Add($"scale=w={w}:h={h}");
             filters.Add("setsar=1");
         }

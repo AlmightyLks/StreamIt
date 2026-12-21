@@ -27,8 +27,8 @@ public class LivestreamSettings
     public VideoEncoder Encoder { get; set; } = VideoEncoder.Software;
 
     /// <summary>
-    /// How loud the stream's sound is, from 0 (silent) to 100 (as the videos are). At 100 the sound
-    /// is passed through unchanged; below it, it is turned down and encoded again.
+    /// How loud the stream's sound is, from 0 (silent) to 100 (as the videos are).
+    /// The sound is always encoded as AAC so the volume can be changed at runtime.
     /// </summary>
     public int VolumePercent { get; set; } = 100;
 }
