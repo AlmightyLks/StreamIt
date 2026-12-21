@@ -63,6 +63,27 @@ jobs:
           --coverage --coverage-settings tests/coverage.config
           --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
 
+      # Every line of the engine must be run by a test: the build fails and lists the lines that are not.
+      # Only Linux reaches full coverage: the stand-in yt-dlp is a shell script, so its tests are skipped on Windows.
+      - name: Require full coverage
+        if: runner.os == 'Linux'
+        shell: python
+        run: |
+          import sys, xml.etree.ElementTree as ElementTree
+          root = ElementTree.parse("TestResults/coverage.cobertura.xml").getroot()
+          # A line can be listed more than once, as for code in a lambda: it counts as run if any of them ran.
+          hits = {}
+          for c in root.iter("class"):
+              for l in c.iter("line"):
+                  key = f"{c.get('filename')}:{l.get('number')}"
+                  hits[key] = hits.get(key, 0) + int(l.get("hits"))
+          missed = sorted(key for key, count in hits.items() if count == 0)
+          print(f"Line coverage: {float(root.get('line-rate')) * 100:.1f}%")
+          if missed:
+              print(f"::error::{len(missed)} lines are not covered by a test")
+              print("\n".join(missed))
+              sys.exit(1)
+
       - name: Publish CLI (Native AOT)
         run: dotnet publish src/Streamit.Cli --configuration Release --runtime ${{ matrix.rid }} --output publish/cli
 

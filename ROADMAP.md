@@ -174,6 +174,9 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [x] Both in the desktop app's setup page, and in the CLI's options and config file
 - [x] Twitch never holds up the stream: a failed change is tried again after 10, 30 and 60 seconds, and a new sign-in is picked up while live
 - [ ] Real run on a Twitch channel, once the app is registered with Twitch and its client ID built in
+- [ ] Desktop app writes a config file for the CLI
+  - Set up in the desktop app with its usual controls (dropdowns, pickers, Twitch category search), then saved as a `streamit.json` the CLI runs as it is
+  - Covers what the config file can say: sources, destination, quality, and the `twitch` section with the title template and categories
 
 **Done when:** the title and category on Twitch follow the video on air.
 
