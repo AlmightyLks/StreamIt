@@ -136,6 +136,8 @@ public partial class SetupViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowsLoading));
         OnPropertyChanged(nameof(PlaylistSummary));
         OnPropertyChanged(nameof(HasStreamedVideos));
+        OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionPending));
         ShowResumePoint();
 
         // A drag moves one row; moving just that one keeps the other rows, and the scroll, where they are.
@@ -554,6 +556,18 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty]
     private bool _convertAhead;
 
+    partial void OnConvertAheadChanged(bool value)
+    {
+        OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionPending));
+    }
+
+    /// <summary>Whether every queued video has a converted copy on disk.</summary>
+    public bool AllConverted => Videos.All(video => _copies.TryGetValue(video.Path, out var copy) && File.Exists(copy));
+
+    /// <summary>Whether converting ahead is on but videos are still unconverted, which blocks going live.</summary>
+    public bool ConversionPending => ConvertAhead && Videos.Count > 0 && !AllConverted;
+
     [ObservableProperty]
     private bool _isBusy;
 
@@ -641,6 +655,9 @@ public partial class SetupViewModel : ViewModelBase
         try
         {
             DiskUsage.ClearPrepared();
+            _copies = new(StringComparer.Ordinal);
+            OnPropertyChanged(nameof(AllConverted));
+            OnPropertyChanged(nameof(ConversionPending));
         }
         catch (Exception e)
         {
@@ -1177,8 +1194,8 @@ public partial class SetupViewModel : ViewModelBase
             Videos.Move(current, index);
     }
 
-    [RelayCommand(IncludeCancelCommand = true)]
-    private async Task GoLiveAsync(CancellationToken cancellationToken)
+    [RelayCommand]
+    private async Task GoLiveAsync()
     {
         Status = null;
         if (CanGoLive?.Invoke() is false)
@@ -1186,6 +1203,12 @@ public partial class SetupViewModel : ViewModelBase
         if (Videos.Count is 0)
         {
             Status = Sources.Count is 0 ? "Add a folder of videos or a YouTube channel, or drag videos in." : "Tick a source with videos in it, or drag some in.";
+            return;
+        }
+
+        if (ConversionPending)
+        {
+            Status = "Convert the videos first, or untick converting ahead of time.";
             return;
         }
 
@@ -1207,77 +1230,84 @@ public partial class SetupViewModel : ViewModelBase
             && !await confirm("If this stream is a rerun, mark it as one in your Twitch dashboard once it is live.", "Go live", false))
             return;
 
+        var settings = BuildSettings();
+        if (settings is null)
+            return;
+
+        // Converted ahead, the stream plays the copies; otherwise the originals.
+        IReadOnlyList<string> videos = ConvertAhead
+            ? [.. Videos.Select(video => _copies.GetValueOrDefault(video.Path, video.Path))]
+            : [.. Videos.Select(video => video.Path)];
+
+        var playlist = new Playlist();
+        foreach (var video in videos)
+            playlist.Add(video);
+
+        // Converted ahead, the queue plays the copy of the video it left off in.
+        var resume = Resume && ResumePoint is { } last
+            ? new ResumePoint(_copies.GetValueOrDefault(last.Video, last.Video), last.Position)
+            : null;
+
+        GoLiveRequested?.Invoke(this, new GoLiveRequest(playlist, settings, Destination, StreamKey.Trim(), Converted: ConvertAhead, ytDlp, resume));
+    }
+
+    /// <summary>Cancels the running conversion.</summary>
+    [RelayCommand]
+    private void Cancel() => _converting?.Cancel();
+
+    /// <summary>Converts the queued videos ahead of time, without starting the stream.</summary>
+    [RelayCommand]
+    private async Task ConvertAsync()
+    {
+        Status = null;
+        if (IsBusy || Videos.Count is 0)
+            return;
+
+        var choice = QualityChoice(out var problem);
+        if (problem is not null)
+        {
+            Status = problem;
+            return;
+        }
+        if (choice is not { } quality)
+        {
+            Status = "Converting ahead needs a chosen quality; pick one or turn it off.";
+            return;
+        }
+
         _converting?.Cancel();
-        var converting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var converting = new CancellationTokenSource();
         _converting = converting;
 
         try
         {
-            IReadOnlyList<string> videos = [.. Videos.Select(video => video.Path)];
-            var choice = QualityChoice(out var problem);
-            if (problem is not null)
-            {
-                Status = problem;
-                return;
-            }
-
-            var settings = BuildSettings();
-            if (settings is null)
-                return;
-
-            if (ConvertAhead)
-            {
-                if (choice is not { } converted)
-                {
-                    Status = "Converting ahead needs a chosen quality; pick one or turn it off.";
-                    return;
-                }
-
-                videos = await ConvertAheadAsync(converted.BitrateKbps, converted.Size, converted.FrameRate, converting.Token);
-                if (videos.Count is 0)
-                    return;
-            }
-
-            if (!ConvertAhead)
-                _copies = new(StringComparer.Ordinal);
-
-            var playlist = new Playlist();
-            foreach (var video in videos)
-                playlist.Add(video);
-
-            // Converted ahead, the queue plays the copy of the video it left off in.
-            var resume = Resume && ResumePoint is { } last
-                ? new ResumePoint(_copies.GetValueOrDefault(last.Video, last.Video), last.Position)
-                : null;
-
-            GoLiveRequested?.Invoke(this, new GoLiveRequest(playlist, settings, Destination, StreamKey.Trim(), Converted: ConvertAhead, ytDlp, resume));
+            await ConvertAheadAsync(quality.BitrateKbps, quality.Size, quality.FrameRate, converting.Token);
         }
         catch (OperationCanceledException)
         {
-        }
-        catch (Exception e)
-        {
-            Status = e.Message;
         }
         finally
         {
             IsBusy = false;
             ConversionProgress = -1;
+            _converting = null;
+            OnPropertyChanged(nameof(AllConverted));
+            OnPropertyChanged(nameof(ConversionPending));
             _ = RefreshStorageAsync();
         }
     }
 
     /// <summary>
-    /// Converts every video into the stream's format, showing progress in the playlist, and returns
-    /// the converted copies. Videos that can't be converted are left out of the stream.
+    /// Converts every video into the stream's format, showing progress in the playlist. The converted
+    /// copies are remembered in <see cref="_copies"/>; videos that can't be converted are left out.
     /// </summary>
-    private async Task<IReadOnlyList<string>> ConvertAheadAsync(int bitrateKbps, VideoSize size, int frameRate, CancellationToken cancellationToken)
+    private async Task ConvertAheadAsync(int bitrateKbps, VideoSize size, int frameRate, CancellationToken cancellationToken)
     {
         IsBusy = true;
         if (HasStreamedVideos)
         {
             Status = "Videos streamed straight from YouTube can't be converted ahead. Turn converting ahead off, or add the source as downloaded instead.";
-            return [];
+            return;
         }
 
         var prepareFolder = PrepareFolder();
@@ -1285,12 +1315,11 @@ public partial class SetupViewModel : ViewModelBase
                 .OfType<string>().FirstOrDefault() is { } problem)
         {
             Status = problem;
-            return [];
+            return;
         }
 
         Directory.CreateDirectory(prepareFolder);
         var profile = new ConversionProfile(size, frameRate, bitrateKbps) { Encoder = Encoder };
-        var converted = new List<string>();
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
         var failed = 0;
 
@@ -1306,7 +1335,6 @@ public partial class SetupViewModel : ViewModelBase
                 item.State = VideoItemViewModel.PlayState.Converting;
                 await VideoConvert.ConvertAsync(item.Path, output, profile, cancellationToken);
                 item.State = VideoItemViewModel.PlayState.Ready;
-                converted.Add(output);
                 copies[item.Path] = output;
             }
             catch (InvalidOperationException)
@@ -1318,10 +1346,10 @@ public partial class SetupViewModel : ViewModelBase
 
         ConversionProgress = 100;
         _copies = copies;
+        OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionPending));
         if (failed > 0)
             Status = $"{failed} of {Videos.Count} videos could not be converted; the stream leaves them out.";
-
-        return converted;
     }
 
     /// <summary>Videos are converted into Streamit's data folder, where they survive restarts.</summary>

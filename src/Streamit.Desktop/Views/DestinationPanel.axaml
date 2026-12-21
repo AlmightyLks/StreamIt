@@ -134,6 +134,10 @@
                     <StackPanel Spacing="10">
                         <TextBlock Classes="label" Text="Options" />
                         <CheckBox Content="Convert videos ahead of time" IsChecked="{Binding ConvertAhead}" />
+                        <Button Classes="outline" Content="Convert now" Command="{Binding ConvertCommand}"
+                                IsVisible="{Binding ConvertAhead}" IsEnabled="{Binding !IsBusy}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                ToolTip.Tip="Convert the queued videos now, so going live starts straight away" />
                         <ProgressBar IsVisible="{Binding Converting}" Minimum="0" Maximum="100"
                                      Value="{Binding ConversionProgress}" Height="4" CornerRadius="2" />
                         <TextBlock Classes="secondary" Text="{Binding StorageText}" IsVisible="{Binding StorageText, Converter={x:Static ObjectConverters.IsNotNull}}" />
@@ -171,9 +175,18 @@
                     <Button Classes="quiet" Content="Stop testing" Command="{Binding TestStreamingCancelCommand}"
                             IsVisible="{Binding IsTesting}" HorizontalAlignment="Center" />
                     <Button Classes="accent go-live" Content="{Binding GoLiveText}" Command="{Binding GoLiveCommand}"
-                            IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                            IsVisible="{Binding !IsLive}" />
-                    <Button Classes="quiet" Content="Cancel" Command="{Binding GoLiveCancelCommand}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsVisible="{Binding !IsLive}">
+                        <Button.IsEnabled>
+                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                <Binding Path="!IsBusy" />
+                                <Binding Path="!ConversionPending" />
+                            </MultiBinding>
+                        </Button.IsEnabled>
+                    </Button>
+                    <TextBlock Classes="secondary" TextWrapping="Wrap" IsVisible="{Binding ConversionPending}"
+                               Text="Convert the videos first, or untick converting ahead of time." />
+                    <Button Classes="quiet" Content="Cancel" Command="{Binding CancelCommand}"
                             IsVisible="{Binding IsBusy}" HorizontalAlignment="Center" />
                 </StackPanel>
             </Border>
