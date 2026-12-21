@@ -60,7 +60,7 @@ var ytDlpOption = new Option<string?>("--yt-dlp")
 
 var configOption = new Option<string?>("--config")
 {
-    Description = "JSON file with folder, folders, exclude, youTube, youTubeMode, ytDlp, destination, port, bitrate, resolution, fps, prepareFolder, logFolder and twitch. Options given here win over it",
+    Description = "JSON file with folder, folders, exclude, youTube, youTubeMode, ytDlp, destination, port, bitrate, resolution, fps, prepareFolder, logFolder and twitch. Also reads a desktop app export. Options given here win over it",
 };
 
 var portOption = new Option<int?>("--port")
@@ -177,7 +177,7 @@ runCommand.SetAction(async (parseResult, interrupted) =>
                 ? twitchOptions
                 : null,
         };
-        config = configPath is null ? commandLine : commandLine.Over(StreamConfig.Load(configPath));
+        config = configPath is null ? commandLine : commandLine.Over(DesktopConfigImport.LoadAuto(configPath));
 
         // The stream's format videos are converted into, with these values where the options and
         // config file left it out. Filled in before the check, so a size or frame rate alone is fine.

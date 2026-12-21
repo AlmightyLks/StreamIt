@@ -104,7 +104,7 @@ internal static class Milestone3Commands
                     PrepareFolder = parseResult.GetValue(prepareOption),
                     LogFolder = parseResult.GetValue(logFolderOption),
                 };
-                config = configPath is null ? commandLine : commandLine.Over(StreamConfig.Load(configPath));
+                config = configPath is null ? commandLine : commandLine.Over(DesktopConfigImport.LoadAuto(configPath));
                 config = config with
                 {
                     Bitrate = config.Bitrate ?? 6000,
