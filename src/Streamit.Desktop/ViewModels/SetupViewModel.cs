@@ -128,10 +128,9 @@ public partial class SetupViewModel : ViewModelBase
     public Func<Task<string?>>? PickOpenFile { get; set; }
 
     /// <summary>
-    /// Asks whether to include secrets in an export, with the warning shown; false when cancelled
-    /// or declined. Wired up by the view.
+    /// Shows the export dialog with the secrets checkbox; null when cancelled. Wired up by the view.
     /// </summary>
-    public Func<Task<bool>>? ConfirmExportSecrets { get; set; }
+    public Func<Task<ExportOptions?>>? ShowExportDialog { get; set; }
 
     /// <summary>The Twitch sign-in store, for reading the token when an export includes secrets.</summary>
     public ITwitchSignInStore? TwitchSignInStore { get; set; }
@@ -308,10 +307,13 @@ public partial class SetupViewModel : ViewModelBase
     [RelayCommand]
     private async Task ExportProfileAsync()
     {
-        if (PickSaveFile is not { } pickFile || ConfirmExportSecrets is not { } confirmSecrets)
+        if (ShowExportDialog is not { } showDialog || PickSaveFile is not { } pickFile)
             return;
 
-        var includeSecrets = await confirmSecrets();
+        var options = await showDialog();
+        if (options is null)
+            return;
+
         var path = await pickFile();
         if (path is null)
             return;
@@ -322,7 +324,7 @@ public partial class SetupViewModel : ViewModelBase
                 Capture(),
                 _keychain,
                 TwitchSignInStore ?? new TwitchKeychainStore(_keychain),
-                includeSecrets);
+                options.IncludeSecrets);
             ConfigExporter.Write(export, path);
             Status = $"Exported to {path}.";
         }

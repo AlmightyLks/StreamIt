@@ -36,6 +36,9 @@ public sealed record ExportSecrets(
     string? StreamKey,
     TwitchSignIn? TwitchSignIn);
 
+/// <summary>The choices in the export dialog.</summary>
+public sealed record ExportOptions(bool IncludeSecrets);
+
 /// <summary>Builds an export from the current setup, with secrets only when asked.</summary>
 public static class ConfigExporter
 {

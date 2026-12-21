@@ -80,14 +80,11 @@ public partial class DestinationPanel : UserControl
                 });
                 return files.Count > 0 ? files[0].Path.LocalPath : null;
             };
-            setup.ConfirmExportSecrets = async () =>
+            setup.ShowExportDialog = async () =>
             {
                 if (TopLevel.GetTopLevel(this) is not Window owner)
-                    return false;
-                return await ConfirmWindow.ShowAsync(owner,
-                    "Include the stream key and Twitch sign-in token in the export? " +
-                    "Anyone with the file could stream to your channels. Leave it off to share the file safely.",
-                    "Include secrets", true);
+                    return null;
+                return await ExportDialogWindow.ShowAsync(owner);
             };
         }
     }
