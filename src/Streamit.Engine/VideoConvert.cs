@@ -49,7 +49,7 @@ public static class VideoConvert
                 .ExecuteAsync(ct);
 
             if (result.ExitCode != 0)
-                throw new InvalidOperationException($"ffmpeg could not convert {input}: {errors.ToString().Trim()}");
+                throw new InvalidOperationException($"ffmpeg could not process {input}: {errors.ToString().Trim()}");
 
             File.Move(partial, output, overwrite: true);
         }
@@ -100,11 +100,11 @@ public static class VideoConvert
             {
                 if (File.Exists(output))
                 {
-                    log?.Invoke(new(LogSeverity.Information, "Already converted: {Video}", video));
+                    log?.Invoke(new(LogSeverity.Information, "Already processed: {Video}", video));
                     continue;
                 }
 
-                log?.Invoke(new(LogSeverity.Information, "Converting {Video} to {Output}", video, output));
+                log?.Invoke(new(LogSeverity.Information, "Processing {Video} to {Output}", video, output));
                 await ConvertAsync(video, output, profile, ct);
                 converted++;
             }

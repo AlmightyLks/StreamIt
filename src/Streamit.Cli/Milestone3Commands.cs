@@ -28,7 +28,7 @@ internal static class Milestone3Commands
     {
         var folderArgument = new Argument<string[]>("folders")
         {
-            Description = "Folders of videos to convert, played one after another. Can also come from the config file",
+            Description = "Folders of videos to process, played one after another. Can also come from the config file",
             Arity = ArgumentArity.ZeroOrMore,
         };
 
@@ -75,7 +75,7 @@ internal static class Milestone3Commands
 
         var prepareOption = new Option<string?>("--prepare")
         {
-            Description = "Folder to convert every video into. Required unless the config file gives prepareFolder",
+            Description = "Folder to process every video into. Required unless the config file gives prepareFolder",
         };
 
         var logFolderOption = new Option<string?>("--log-folder")
@@ -83,7 +83,7 @@ internal static class Milestone3Commands
             Description = "Where to write log files, one per day; the newest 14 are kept",
         };
 
-        var command = new Command("prepare", "Convert every video ahead of time, then exit without streaming")
+        var command = new Command("prepare", "Process every video ahead of time, then exit without streaming")
         {
             folderArgument, configOption, bitrateOption, resolutionOption, fpsOption, prepareOption, logFolderOption,
         };
@@ -113,7 +113,7 @@ internal static class Milestone3Commands
                 };
 
                 if (config.PrepareFolder is null)
-                    throw new InvalidDataException("Give a folder to convert into with --prepare, or as \"prepareFolder\" in the config file.");
+                    throw new InvalidDataException("Give a folder to process into with --prepare, or as \"prepareFolder\" in the config file.");
                 if (config.GetProblem() is { } problem)
                     throw new InvalidDataException(problem);
 
@@ -156,13 +156,13 @@ internal static class Milestone3Commands
                 var totalConverted = 0;
                 for (var i = 0; i < sources.Count; i++)
                 {
-                    log.Information("Converting videos in {Folder} into {Prepared}", sources[i].Path, outputs[i]);
+                    log.Information("Processing videos in {Folder} into {Prepared}", sources[i].Path, outputs[i]);
                     var result = await VideoConvert.PrepareAsync(sources[i], outputs[i], profile, WriteEntry, cancellationToken);
                     totalConverted += result.Converted;
-                    log.Information(result.Converted is 0 ? "Every video was converted already." : "Converted {Count} videos.", result.Converted);
+                    log.Information(result.Converted is 0 ? "Every video was processed already." : "Processed {Count} videos.", result.Converted);
                 }
 
-                log.Information("Done. {Count} videos converted.", totalConverted);
+                log.Information("Done. {Count} videos processed.", totalConverted);
                 return 0;
             }
             catch (OperationCanceledException)
@@ -262,7 +262,7 @@ internal static class Milestone3Commands
         var fps = int.TryParse(Ask("Frame rate", "30"), out var f) ? f : 30;
 
         // Prepare folder
-        var prepareFolder = Ask("Folder to convert videos into ahead of time (blank to convert just in time)");
+        var prepareFolder = Ask("Folder to process videos into ahead of time (blank to process just in time)");
 
         return new StreamConfig
         {

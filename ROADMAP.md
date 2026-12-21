@@ -56,25 +56,25 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - A capped bitrate dropped to a fraction of the target on calm scenes (0.4 of 6 Mbit/s on a still picture); CBR pads them instead
   - Downside: upload stays at the full rate even for still pictures (about 2 TB a month at 6 Mbit/s)
   - Keyframe every 2 seconds, rate-control window of 1 second
-- [x] Fixed output resolution and frame rate when converting (`--resolution 1920x1080`, `--fps 30`)
+- [x] Fixed output resolution and frame rate when processing (`--resolution 1920x1080`, `--fps 30`)
   - Every video is scaled to fit, keeping its shape, with black bars where it doesn't fill the picture
   - Frames are dropped or repeated to hold one steady rate, for a mix of 30 and 60 fps files
   - Defaults of 1080p30 at 6 Mbps, where the options and config file leave it out
 - [x] Check each file's format with `ffprobe`, and warn about files the platforms won't take as they are
   - Keyframes over 4 seconds apart, a different resolution, a bitrate over Twitch's cap
-  - Only when the files' own video is sent unchanged; converting fixes all three
-- [x] Convert to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds
+  - Only when the files' own video is sent unchanged; processing fixes all three
+- [x] Process to H.264 and AAC, 1080p30, 6 Mbps, keyframe every 2 seconds
   - Just in time by default: the sender re-encodes each video as it plays, which costs CPU while streaming but no disk or extra memory
-  - Ahead of time with `--prepare <folder>`: every video is converted into the folder first (same format the just-in-time conversion makes), and the converted copies are sent unchanged, so nothing has to re-encode while live
+  - Ahead of time with `--prepare <folder>`: every video is processed into the folder first (same format the just-in-time processing makes), and the processed copies are sent unchanged, so nothing has to re-encode while live
   - The profile picks the size, frame rate and bitrate (720p for slower uploads); a folder prepared on a strong PC can stream from a small VPS
   - `prepareFolder` in the config file too; it must not hold the video folder or sit inside it
 - [x] Hardware encoding when available
   - At start-up, each hardware encoder is tried on a short test encode, and the first that works is used for both the just-in-time re-encode and `--prepare`: NVIDIA NVENC, Intel Quick Sync, VAAPI, AMD AMF, Apple VideoToolbox
   - A GPU whose driver doesn't work counts as missing, and the CPU's x264 is always there as the fallback
   - Every encoder makes the same kind of stream: H.264 at a constant bitrate with a keyframe every 2 seconds, as Twitch and YouTube ask for
-- [x] Cache converted files
+- [x] Cache processed files
   - Existing outputs are left as they are, so a run picks up where the last one stopped
-  - A conversion writes to a `.part` file and moves it into place, so an interrupted run can't leave a broken file cached
+  - Processing writes to a `.part` file and moves it into place, so an interrupted run can't leave a broken file cached
 - [x] Folder source: every video file (`.mp4`, `.mkv`, `.mov`, `.webm` and other common formats), in name order, looping forever
 - [x] Playlist that can change while live, with shuffle
   - Videos are asked for one at a time as the previous one ends, so an add, remove, reorder or shuffle applies from the next video on
@@ -90,7 +90,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Packets dropped, bitrate, frame rate and resolution of what is actually sent
   - CPU and RAM use of Streamit and its `ffmpeg` processes
   - Read from `ffmpeg`'s progress output and the system, so the numbers are what leaves the machine, not the settings
-  - Resolution is the set output size when converting, or the first video's own probed size when sending unchanged
+  - Resolution is the set output size when processing, or the first video's own probed size when sending unchanged
   - Exposed as `Livestream.GetStatistics()`, for the CLI's `status` (Milestone 3) and the desktop app's live view (Milestone 4)
 - [x] Proper logging with Serilog
   - Log events with levels and named values (`Video`, `Offset`, `Delay` …), instead of plain console lines
@@ -116,9 +116,9 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - `status` shows the state, what is on air and next, uptime, bitrate, frame rate, dropped frames and a download that can't keep up
   - `stop` returns once the stream has ended, and `run` then exits with 0
   - Several streams can run at once, told apart by `--name`; a second one with the same name is refused
-- [x] `prepare`: convert every video and exit, without streaming
+- [x] `prepare`: process every video and exit, without streaming
   - Same options as `run` for folders, config file and quality; `--prepare` gives the output folder
-  - Videos already converted are skipped, so a run picks up where the last one stopped
+  - Videos already processed are skipped, so a run picks up where the last one stopped
   - Several folders each get a folder of their own inside the prepare folder
 - [x] `service install`: run as a systemd service, started at boot and again after a crash
   - Writes a systemd unit with `Restart=always`; prints it when it can't write to /etc without sudo
@@ -137,7 +137,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Folders are given as arguments, or as `folder` and `folders` in the config file, and play one after another
   - `--exclude` leaves a video out, once per video; each exclusion belongs to the folder that holds it
   - Every folder is watched: a new video that sorts after the one on air plays in the same pass, after waiting 2 seconds for the folder to go quiet so a video still being copied isn't picked up
-  - With `--prepare`, new videos are converted as they land; several folders each get a folder of their own inside the prepare folder
+  - With `--prepare`, new videos are processed as they land; several folders each get a folder of their own inside the prepare folder
 - [x] Planned restart before Twitch's 48-hour limit
   - The engine's `PlannedRestartAfter` restarts the sender on purpose when a session has run too long, resuming where it left off
   - The CLI sets it to 47 hours when streaming to Twitch, an hour before the limit
@@ -149,7 +149,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 - [x] Setup view: platform, stream key, drag and drop, playlist with conversion progress, quality, shuffle, Go live
   - Local, YouTube or Twitch; the key goes in the system keychain, the videos in through a folder picker or drag and drop
   - Quality presets, from "match the videos" to 1080p60 at 6 Mbit/s; shuffle plays them in a random order
-  - "Convert ahead of time" turns the whole playlist into the stream's format first, with each video's progress shown, into the user's data folder
+  - "Process ahead of time" turns the whole playlist into the stream's format first, with each video's progress shown, into the user's data folder
 - [x] Live view: preview image, now playing and next, connection health, Skip, Stop
   - The preview is a frame of the video on air, grabbed every couple of seconds
   - The numbers come from the engine's statistics: bitrate, frame rate, dropped frames, resolution, CPU, RAM

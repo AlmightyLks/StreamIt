@@ -106,7 +106,7 @@ var fpsOption = new Option<int?>("--fps")
 
 var prepareOption = new Option<string?>("--prepare")
 {
-    Description = "Folder to convert every video into ahead of time, skipping ones already converted, and then stream instead of the originals. Without it, videos are converted just in time as they play",
+    Description = "Folder to process every video into ahead of time, skipping ones already processed, and then stream instead of the originals. Without it, videos are processed just in time as they play",
 };
 
 var logFolderOption = new Option<string?>("--log-folder")
@@ -348,7 +348,7 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             streamed = [.. sources];
             foreach (var source in sources)
                 Watch(source, null);
-            log.Information("Video: converted just in time at {BitrateKbps} kbit/s, {Size}, {FrameRate}",
+            log.Information("Video: processed just in time at {BitrateKbps} kbit/s, {Size}, {FrameRate}",
                 profile.BitrateKbps, profile.Resolution.ToString(), $"{profile.FrameRate} fps");
         }
         else
@@ -359,9 +359,9 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             var preparedSources = new List<FolderSource>();
             for (var i = 0; i < sources.Count; i++)
             {
-                log.Information("Converting videos in {Folder} into {Prepared}", sources[i].Path, outputs[i]);
+                log.Information("Processing videos in {Folder} into {Prepared}", sources[i].Path, outputs[i]);
                 var result = await VideoConvert.PrepareAsync(sources[i], outputs[i], profile, WriteEntry, cancellationToken);
-                log.Information(result.Converted is 0 ? "Every video was converted already." : "Converted {Count} videos.", result.Converted);
+                log.Information(result.Converted is 0 ? "Every video was processed already." : "Processed {Count} videos.", result.Converted);
                 preparedSources.Add(result.Source);
 
                 // New videos are converted once they land, and the converted copy joins the stream.
