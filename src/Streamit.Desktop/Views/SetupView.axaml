@@ -18,7 +18,7 @@
     <Grid Margin="28,24" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="14">
         <Grid ColumnDefinitions="*,Auto">
             <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <TextBlock Classes="h1" FontSize="22" Text="Queue" />
+                <TextBlock Classes="h1" FontSize="22" Text="Sources" />
                 <TextBlock Classes="secondary" Text="{Binding PlaylistSummary}" VerticalAlignment="Bottom" Margin="0,0,0,3" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
