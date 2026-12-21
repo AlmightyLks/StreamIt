@@ -384,6 +384,8 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             Settings = settings,
             Log = WriteEntry,
             YtDlp = ytDlp,
+            // Twitch ends streams at 48 hours; restart on purpose an hour before, resuming where it left off.
+            PlannedRestartAfter = destination is TwitchDestination ? TimeSpan.FromHours(47) : null,
         };
 
         // The Twitch channel's title and category follow each video, when asked for and streaming to Twitch.
@@ -543,6 +545,8 @@ runCommand.SetAction(async (parseResult, interrupted) =>
 
 var rootCommand = new RootCommand("Streams folders of videos, and YouTube channels and playlists, as one continuous livestream") { runCommand, TwitchCommands.Create() };
 foreach (var command in ControlCommands.Create())
+    rootCommand.Add(command);
+foreach (var command in Milestone3Commands.Create())
     rootCommand.Add(command);
 
 return await rootCommand.Parse(args).InvokeAsync();
