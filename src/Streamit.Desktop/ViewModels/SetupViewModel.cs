@@ -1428,19 +1428,36 @@ public partial class SetupViewModel : ViewModelBase
         ChangeManyVideos(() =>
         {
             var present = source.Videos.ToHashSet(StringComparer.Ordinal);
-            foreach (var gone in Videos.Where(video => video.Source == source && !present.Contains(video.Path)).ToList())
-                Videos.Remove(gone);
+            var queued = new HashSet<string>(StringComparer.Ordinal);
+            List<VideoItemViewModel>? gone = null;
+
+            // One pass: find videos that left the source and collect the paths already queued.
+            foreach (var video in Videos)
+            {
+                if (video.Source != source)
+                    continue;
+                if (!present.Contains(video.Path))
+                    (gone ??= []).Add(video);
+                else
+                    queued.Add(video.Path);
+            }
+
+            if (gone is not null)
+                foreach (var video in gone)
+                    Videos.Remove(video);
 
             if (!source.IsEnabled)
                 return;
 
-            var queued = Videos.Where(video => video.Source == source).Select(video => video.Path).ToHashSet(StringComparer.Ordinal);
-            var added = source.Videos.Where(video => !queued.Contains(video) && !source.Source.Excluded.Contains(video)).ToList();
+            var added = new List<string>();
             var addedItems = new List<VideoItemViewModel>();
-            foreach (var video in added)
+            foreach (var video in source.Videos)
             {
+                if (queued.Contains(video) || source.Source.Excluded.Contains(video))
+                    continue;
                 var item = new VideoItemViewModel(video, source);
                 Add(item);
+                added.Add(video);
                 addedItems.Add(item);
             }
 

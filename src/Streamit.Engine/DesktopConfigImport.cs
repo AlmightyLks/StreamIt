@@ -16,14 +16,99 @@ public static class DesktopConfigImport
     /// <summary>The result of reading a desktop export: the CLI config and any secrets it carried.</summary>
     public sealed record Result(StreamConfig Config, string? StreamKey, TwitchSignIn? TwitchSignIn);
 
+    /// <summary>
+    /// Reads a config file in either format: the desktop's export or the CLI's own. Detects which
+    /// by looking for the desktop's sources array. Secrets are only present in a desktop export
+    /// that included them; the CLI's own format never carries any.
+    /// </summary>
+    public static Result LoadAuto(string path)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException($"Could not read {path}: {e.Message}", e);
+        }
+
+        return HasSourcesProperty(bytes)
+            ? LoadDesktop(bytes, path)
+            : new Result(StreamConfig.Load(path), null, null);
+    }
+
+    /// <summary>Whether a JSON file holds the desktop's format rather than the CLI's own.</summary>
+    public static bool IsDesktopFormat(string path)
+    {
+        try
+        {
+            return HasSourcesProperty(File.ReadAllBytes(path));
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Scans the JSON for a root-level "sources" array without parsing the whole document.
+    /// The desktop format always has one; the CLI's never does.
+    /// </summary>
+    private static bool HasSourcesProperty(ReadOnlySpan<byte> json)
+    {
+        var reader = new Utf8JsonReader(json, isFinalBlock: true, state: default);
+        try
+        {
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+                return false;
+
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndObject)
+                    return false;
+                if (reader.TokenType != JsonTokenType.PropertyName)
+                    continue;
+
+                var isSources = reader.ValueTextEquals("sources"u8);
+                if (!reader.Read())
+                    return false;
+
+                if (isSources)
+                    return reader.TokenType == JsonTokenType.StartArray;
+
+                // Skip the value of any other property.
+                reader.Skip();
+            }
+            return false;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Reads a desktop export from a file. Relative paths resolve against the file's folder.</summary>
     public static Result Load(string path)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException($"Could not read {path}: {e.Message}", e);
+        }
+        return LoadDesktop(bytes, path);
+    }
+
+    private static Result LoadDesktop(byte[] bytes, string path)
     {
         DesktopConfigDto dto;
         try
         {
-            using var file = File.OpenRead(path);
-            dto = JsonSerializer.Deserialize(file, DesktopConfigJsonContext.Default.DesktopConfigDto)
+            dto = JsonSerializer.Deserialize(bytes, DesktopConfigJsonContext.Default.DesktopConfigDto)
                 ?? throw new InvalidDataException($"{path} holds no settings.");
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
@@ -33,30 +118,6 @@ public static class DesktopConfigImport
 
         var home = Path.GetDirectoryName(Path.GetFullPath(path))!;
         return new Result(ToStreamConfig(dto, home), dto.Secrets?.StreamKey, dto.Secrets?.TwitchSignIn);
-    }
-
-    /// <summary>
-    /// Reads a config file in either format: the desktop's export or the CLI's own. Detects which
-    /// by looking for the desktop's sources array. Secrets are only present in a desktop export
-    /// that included them; the CLI's own format never carries any.
-    /// </summary>
-    public static Result LoadAuto(string path) =>
-        IsDesktopFormat(path) ? Load(path) : new Result(StreamConfig.Load(path), null, null);
-
-    /// <summary>Whether a JSON file holds the desktop's format rather than the CLI's own.</summary>
-    public static bool IsDesktopFormat(string path)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            // The desktop format always has a sources array; the CLI's never does.
-            return document.RootElement.TryGetProperty("sources", out var sources)
-                && sources.ValueKind == JsonValueKind.Array;
-        }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
     }
 
     private static StreamConfig ToStreamConfig(DesktopConfigDto dto, string home)
@@ -81,7 +142,9 @@ public static class DesktopConfigImport
                 youTubeMode ??= source.Mode;
             }
             if (source.Excluded is { } excluded)
-                exclude.AddRange(excluded.Select(Resolve).OfType<string>());
+                foreach (var path in excluded)
+                    if (Resolve(path) is { } resolved)
+                        exclude.Add(resolved);
         }
 
         // Sent unchanged means no re-encode: no bitrate, resolution or frame rate is given.
@@ -97,15 +160,19 @@ public static class DesktopConfigImport
         TwitchConfig? twitch = null;
         if (dto.TwitchChangeTitle == true || dto.TwitchChangeCategory == true || dto.TwitchVideoCategories is { Count: > 0 })
         {
+            Dictionary<string, string>? categories = null;
+            if (dto.TwitchChangeCategory == true && dto.TwitchVideoCategories is { } videoCategories)
+            {
+                categories = new Dictionary<string, string>(videoCategories.Count);
+                foreach (var (path, category) in videoCategories)
+                    categories[Resolve(path) ?? path] = category?.Name ?? TwitchConfig.Fallback;
+            }
+
             twitch = new TwitchConfig
             {
                 Title = dto.TwitchChangeTitle == true ? dto.TwitchTitle : null,
                 Category = dto.TwitchChangeCategory == true ? dto.TwitchFallback?.Name : null,
-                Categories = dto.TwitchChangeCategory == true && dto.TwitchVideoCategories is { } categories
-                    ? categories.ToDictionary(
-                        pair => Resolve(pair.Key) ?? pair.Key,
-                        pair => pair.Value?.Name ?? TwitchConfig.Fallback)
-                    : null,
+                Categories = categories,
                 YouTubeGames = dto.TwitchYouTubeGames,
             };
         }
