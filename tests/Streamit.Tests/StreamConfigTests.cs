@@ -2,6 +2,7 @@ using System.Text.Json;
 using Shouldly;
 using Streamit.Engine;
 using Streamit.Engine.Destinations;
+using Streamit.Engine.Twitch;
 using Streamit.Engine.YouTube;
 using Streamit.Tests.Helpers;
 
@@ -302,6 +303,67 @@ public sealed class StreamConfigTests : IDisposable
         File.WriteAllText(path, """{ "folders": ["videos"], "bitrate": 6000 }""");
 
         DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_SecretsInExport_AreReturned()
+    {
+        var path = _folder.PathTo("desktop-secrets.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Twitch",
+              "sources": [{ "folder": "videos", "enabled": true, "excluded": [] }],
+              "secrets": {
+                "streamKey": "live_123456789",
+                "twitchSignIn": {
+                  "accessToken": "oauth:abc123",
+                  "expiresAt": "2026-06-01T00:00:00Z",
+                  "refreshToken": "refresh456",
+                  "userId": "12345",
+                  "login": "almightyiks",
+                  "displayName": "AlmightyIks"
+                }
+              }
+            }
+            """);
+
+        var result = DesktopConfigImport.Load(path);
+
+        result.StreamKey.ShouldBe("live_123456789");
+        result.TwitchSignIn.ShouldNotBeNull();
+        result.TwitchSignIn.AccessToken.ShouldBe("oauth:abc123");
+        result.TwitchSignIn.RefreshToken.ShouldBe("refresh456");
+        result.TwitchSignIn.Login.ShouldBe("almightyiks");
+    }
+
+    [TestMethod]
+    public void DesktopImport_NoSecretsInExport_ReturnsNullSecrets()
+    {
+        var path = _folder.PathTo("desktop-no-secrets.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Twitch",
+              "sources": [{ "folder": "videos", "enabled": true, "excluded": [] }]
+            }
+            """);
+
+        var result = DesktopConfigImport.Load(path);
+
+        result.StreamKey.ShouldBeNull();
+        result.TwitchSignIn.ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void DesktopImport_LoadAuto_NativeFormat_ReturnsNullSecrets()
+    {
+        var path = _folder.PathTo("native.json");
+        File.WriteAllText(path, """{ "folders": ["videos"], "bitrate": 6000 }""");
+
+        var result = DesktopConfigImport.LoadAuto(path);
+
+        result.StreamKey.ShouldBeNull();
+        result.TwitchSignIn.ShouldBeNull();
+        result.Config.Bitrate.ShouldBe(6000);
     }
 
     private StreamConfig Load(string json)

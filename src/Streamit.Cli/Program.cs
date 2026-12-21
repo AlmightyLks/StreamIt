@@ -177,7 +177,8 @@ runCommand.SetAction(async (parseResult, interrupted) =>
                 ? twitchOptions
                 : null,
         };
-        config = configPath is null ? commandLine : commandLine.Over(DesktopConfigImport.LoadAuto(configPath));
+        DesktopConfigImport.Result? imported = null;
+        config = configPath is null ? commandLine : commandLine.Over((imported = DesktopConfigImport.LoadAuto(configPath)).Config);
 
         // The stream's format videos are converted into, with these values where the options and
         // config file left it out. Filled in before the check, so a size or frame rate alone is fine.
@@ -197,11 +198,27 @@ runCommand.SetAction(async (parseResult, interrupted) =>
                 ? "YouTube links need yt-dlp: install it, or give its path with --yt-dlp."
                 : $"yt-dlp is not at {config.YtDlp}.");
 
-        // Keys given as options win over the environment. The variables are read here, not as
-        // default values, so --help never prints a key.
+        // Keys given as options win over the environment, which wins over a desktop export's.
+        // The variables are read here, not as default values, so --help never prints a key.
+        var environmentKeys = new StreamKeys(
+            Environment.GetEnvironmentVariable(YouTubeKeyVariable),
+            Environment.GetEnvironmentVariable(TwitchKeyVariable));
+        if (imported?.StreamKey is { } importedKey)
+        {
+            environmentKeys = config.Destination switch
+            {
+                StreamPlatform.YouTube => new(environmentKeys.YouTube ?? importedKey, environmentKeys.Twitch),
+                StreamPlatform.Twitch => new(environmentKeys.YouTube, environmentKeys.Twitch ?? importedKey),
+                _ => environmentKeys,
+            };
+        }
         destination = config.CreateDestination(
             new(parseResult.GetValue(youTubeKeyOption), parseResult.GetValue(twitchKeyOption)),
-            new(Environment.GetEnvironmentVariable(YouTubeKeyVariable), Environment.GetEnvironmentVariable(TwitchKeyVariable)));
+            environmentKeys);
+
+        // A Twitch sign-in carried by a desktop export is kept for the channel updater.
+        if (imported?.TwitchSignIn is { } signIn)
+            await TwitchCommands.SignInFile.SaveAsync(signIn, cancellationToken);
     }
     catch (InvalidDataException e)
     {

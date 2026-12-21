@@ -37,10 +37,11 @@ public static class DesktopConfigImport
 
     /// <summary>
     /// Reads a config file in either format: the desktop's export or the CLI's own. Detects which
-    /// by looking for the desktop's sources array.
+    /// by looking for the desktop's sources array. Secrets are only present in a desktop export
+    /// that included them; the CLI's own format never carries any.
     /// </summary>
-    public static StreamConfig LoadAuto(string path) =>
-        IsDesktopFormat(path) ? Load(path).Config : StreamConfig.Load(path);
+    public static Result LoadAuto(string path) =>
+        IsDesktopFormat(path) ? Load(path) : new Result(StreamConfig.Load(path), null, null);
 
     /// <summary>Whether a JSON file holds the desktop's format rather than the CLI's own.</summary>
     public static bool IsDesktopFormat(string path)
