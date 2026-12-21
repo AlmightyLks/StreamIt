@@ -4,6 +4,8 @@ Streamit loops a pool of videos as a 24/7 stream on Twitch or YouTube, without t
 
 Everything we write is C#, published with Native AOT and full trimming. `ffmpeg` and `ffprobe` do the video work as separate programs.
 
+**Next up:** Milestone 5, the stream title and category, comes before everything else still open, the rest of Milestone 3 included.
+
 ## Milestone 0: Project setup
 
 - [x] Solution with `Streamit.Engine`, `Streamit.Cli` and `Streamit.Desktop`
@@ -16,7 +18,7 @@ Everything we write is C#, published with Native AOT and full trimming. `ffmpeg`
   - The test file destination writes every packet at once, like a network destination; otherwise `ffmpeg` writes files in 256 KB blocks and short tests see nothing
 - [x] CI on Windows and Linux runners (Native AOT builds on the target system)
   - Tests run on both systems, with each system's own `ffmpeg` (Ubuntu ships an older one than Arch), which has already caught differences between builds
-  - macOS moved to the first release, see Milestone 5
+  - macOS moved to the first release, see Milestone 6
 
 ## Milestone 1: Prove continuous playback
 
@@ -158,7 +160,25 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 **Done when:** a first-time user goes live without help.
 
-## Milestone 5: First release
+## Milestone 5: Stream title and category
+
+- [ ] Sign in to Twitch and YouTube, so Streamit can change the stream's details
+  - Twitch: the `channel:manage:broadcast` permission, which covers the title and category
+  - YouTube: the YouTube Data API, through the same Google sign-in
+  - The sign-in is kept like the stream key: in the system keychain on the desktop, in a file only its user can read on a server
+- [ ] Automatic stream title, changed as each video comes on air
+  - From a template, like `{video} | 24/7 reruns`, with the video's title, its source, and its number in the queue
+  - Set once at the start instead, for those who want one fixed title
+  - Too long a title is shortened to what the platform takes (140 characters on Twitch, 100 on YouTube)
+  - YouTube allows only so many changes a day: each one uses about 50 of the 10,000 daily API units, so about 200 changes. With short videos, the title changes at most every few minutes there, and the next change waits
+- [ ] Stream category
+  - Twitch: a category (game) picked by search, for the whole stream or per source
+  - YouTube: one of YouTube's video categories, like Gaming or Entertainment
+- [ ] Both in the desktop app's setup page, and in the CLI's options and config file
+
+**Done when:** the title follows the video on air on both platforms, and the category stays as set.
+
+## Milestone 6: First release
 
 - [ ] Check the license terms of the bundled `ffmpeg` build
 - [ ] CI on macOS runners too, for a tested macOS build
@@ -170,7 +190,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Running `prepare` on a stronger PC for a small VPS
   - Platform rules: Twitch Affiliates and Partners are expected to stream mostly live, and repetitive loops can put YouTube monetization at risk
 
-## Milestone 6: More sources
+## Milestone 7: More sources
 
 - [x] YouTube source: a whole channel, a playlist or a single video
   - Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), which lists a channel's or playlist's videos, downloads them and finds their stream links; yt-dlp uses Node or Bun, when one is on the PATH, to read YouTube's player
@@ -187,7 +207,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 ## Later
 
-- Twitch and YouTube login (title, rerun label)
+- Twitch rerun label
 - Schedules and overlays
 - Web page for the server
 - Controlling a server from the desktop app
