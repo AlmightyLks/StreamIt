@@ -162,6 +162,7 @@ internal static class RowDragging
 
             _ghost = null;
             _dragged = null;
+            _pressed = null;
         }
 
         /// <summary>
@@ -201,9 +202,17 @@ internal static class RowDragging
         }
 
         /// <summary>Scrolls the list while the pointer is near its top or bottom, faster the closer it is.
-        /// Above or below the list, the scroll is left alone.</summary>
+        /// Above or below the list, the scroll is left alone. Without a drag in progress, the timer
+        /// stops itself: a drag that ended without Drop (pointer released outside the window, say)
+        /// must not leave the list scrolling on its own.</summary>
         private void ScrollNearEdge()
         {
+            if (_dragged is null)
+            {
+                _scroller.Stop();
+                return;
+            }
+
             if (_list.Scroll is not ScrollViewer scroller)
                 return;
 
