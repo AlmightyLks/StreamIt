@@ -116,9 +116,16 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - `status` shows the state, what is on air and next, uptime, bitrate, frame rate, dropped frames and a download that can't keep up
   - `stop` returns once the stream has ended, and `run` then exits with 0
   - Several streams can run at once, told apart by `--name`; a second one with the same name is refused
-- [ ] `prepare`: convert every video and exit, without streaming
-- [ ] `service install`: run as a systemd service, started at boot and again after a crash
-- [ ] `init`: ask for the basics and write the config file
+- [x] `prepare`: convert every video and exit, without streaming
+  - Same options as `run` for folders, config file and quality; `--prepare` gives the output folder
+  - Videos already converted are skipped, so a run picks up where the last one stopped
+  - Several folders each get a folder of their own inside the prepare folder
+- [x] `service install`: run as a systemd service, started at boot and again after a crash
+  - Writes a systemd unit with `Restart=always`; prints it when it can't write to /etc without sudo
+  - Linux only
+- [x] `init`: ask for the basics and write the config file
+  - Asks for folders, destination, bitrate, resolution, frame rate and prepare folder
+  - Writes a `streamit.json` that `run --config` reads as it is
 - [x] Read a JSON input file as an alternative to command-line arguments (`--config streamit.json`)
   - `folder`, `folders`, `exclude`, `destination` (`local`, `youtube` or `twitch`), `port`, `bitrate`, `resolution`, `fps`, `prepareFolder` and `logFolder`, all optional; comments and trailing commas are allowed
   - An option given on the command line wins over the file; relative folders in the file are relative to the file
@@ -131,7 +138,9 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - `--exclude` leaves a video out, once per video; each exclusion belongs to the folder that holds it
   - Every folder is watched: a new video that sorts after the one on air plays in the same pass, after waiting 2 seconds for the folder to go quiet so a video still being copied isn't picked up
   - With `--prepare`, new videos are converted as they land; several folders each get a folder of their own inside the prepare folder
-- [ ] Planned restart before Twitch's 48-hour limit
+- [x] Planned restart before Twitch's 48-hour limit
+  - The engine's `PlannedRestartAfter` restarts the sender on purpose when a session has run too long, resuming where it left off
+  - The CLI sets it to 47 hours when streaming to Twitch, an hour before the limit
 
 **Done when:** it runs for more than 48 hours on a VPS.
 

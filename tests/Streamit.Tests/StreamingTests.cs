@@ -238,6 +238,22 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
+    public async Task PlannedRestartAfter_Reached_RestartsAndResumes()
+    {
+        var playlist = new Playlist();
+        playlist.Add(Clips.PathTo("a.mp4"));
+
+        var log = await StreamAsync(playlist, async log =>
+        {
+            // Wait until the planned restart has happened and playing has resumed.
+            return log.Any(line => line.Contains("Planned restart")) && log.Count(line => line.StartsWith("Playing ")) >= 2;
+        }, created: stream => stream.PlannedRestartAfter = TimeSpan.FromMilliseconds(500));
+
+        log.ShouldContain(line => line.Contains("Planned restart"));
+        Restarts(log).ShouldBeEmpty("A planned restart is not a failure, so no retry wait is logged");
+    }
+
+    [TestMethod]
     public async Task SetVolume_WhileStreaming_AppliesWithoutRestart()
     {
         var playlist = new Playlist();

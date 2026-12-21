@@ -86,6 +86,32 @@ public sealed class StreamConfigTests : IDisposable
     }
 
     [TestMethod]
+    public void Save_WritesWhatLoadReads()
+    {
+        var config = new StreamConfig
+        {
+            Folders = [_folder.PathTo("videos")],
+            Destination = StreamPlatform.Twitch,
+            Bitrate = 6000,
+            Resolution = new(1920, 1080),
+            Fps = 60,
+            PrepareFolder = _folder.PathTo("prepared"),
+        };
+        var path = _folder.PathTo("saved.json");
+
+        config.Save(path);
+
+        var loaded = StreamConfig.Load(path);
+        loaded.Folders.ShouldBe(config.Folders);
+        loaded.Destination.ShouldBe(config.Destination);
+        loaded.Bitrate.ShouldBe(config.Bitrate);
+        loaded.Resolution.ShouldBe(config.Resolution);
+        loaded.Fps.ShouldBe(config.Fps);
+        loaded.PrepareFolder.ShouldBe(config.PrepareFolder);
+        File.ReadAllText(path).ShouldNotContain("\"folder\":null");
+    }
+
+    [TestMethod]
     public void Over_OwnValuesWin()
     {
         var file = new StreamConfig { Folder = "file", Bitrate = 3000, Fps = 30, Port = 1, LogFolder = "log", Destination = StreamPlatform.Twitch, Resolution = new(640, 360), PrepareFolder = "prepared" };
