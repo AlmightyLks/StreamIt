@@ -89,10 +89,13 @@ public sealed class LivestreamTests
         livestream.Settings.Resolution = new VideoSize(1280, 720);
         livestream.Settings.FrameRate = 30;
 
-        livestream.GetVideoArguments().TakeLast(2).ShouldBe([
-            "-vf",
-            "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
-        ]);
+        var args = livestream.GetVideoArguments().ToList();
+        var vfIndex = args.IndexOf("-vf");
+        vfIndex.ShouldBeGreaterThanOrEqualTo(0);
+        var filters = args[vfIndex + 1];
+        filters.ShouldContain("sendcmd=f=");
+        filters.ShouldContain("scale=w=1280:h=720");
+        filters.ShouldContain("fps=30");
     }
 
     [TestMethod]
@@ -102,6 +105,35 @@ public sealed class LivestreamTests
         livestream.Settings.FrameRate = 60;
 
         livestream.GetVideoArguments().TakeLast(2).ShouldBe(["-vf", "fps=60"]);
+    }
+
+    [TestMethod]
+    public void GetVideoArguments_WithResolution_UsesSendcmdForRuntimeChanges()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+        livestream.Settings.Resolution = new VideoSize(1280, 720);
+
+        var args = livestream.GetVideoArguments().ToList();
+        var vfIndex = args.IndexOf("-vf");
+        vfIndex.ShouldBeGreaterThanOrEqualTo(0);
+        var filters = args[vfIndex + 1];
+        filters.ShouldContain("sendcmd=f=");
+        filters.ShouldContain("scale=w=1280:h=720");
+        filters.ShouldNotContain("pad=");
+    }
+
+    [TestMethod]
+    public void GetVideoArguments_WithoutResolution_NoSendcmd()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+
+        var args = livestream.GetVideoArguments().ToList();
+        var vfIndex = args.IndexOf("-vf");
+        if (vfIndex >= 0)
+        {
+            var filters = args[vfIndex + 1];
+            filters.ShouldNotContain("sendcmd");
+        }
     }
 
     [TestMethod]

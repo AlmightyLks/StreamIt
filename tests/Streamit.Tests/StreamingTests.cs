@@ -202,6 +202,138 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
+    public async Task RequestRestart_RestartsQuickly()
+    {
+        var playlist = new Playlist();
+        playlist.Add(Clips.PathTo("a.mp4"));
+
+        Livestream livestream = null!;
+        var restartRequestedAt = DateTimeOffset.MinValue;
+        var resumedAt = DateTimeOffset.MinValue;
+
+        var log = await StreamAsync(playlist, async log =>
+        {
+            // Once playing, request a restart.
+            if (restartRequestedAt == DateTimeOffset.MinValue && log.Any(line => line.StartsWith("Playing ")))
+            {
+                restartRequestedAt = DateTimeOffset.Now;
+                livestream.RequestRestart();
+            }
+
+            // Once playing again after the restart, record the time.
+            if (restartRequestedAt != DateTimeOffset.MinValue && resumedAt == DateTimeOffset.MinValue
+                && log.Count(line => line.StartsWith("Playing ")) >= 2)
+            {
+                resumedAt = DateTimeOffset.Now;
+                return true;
+            }
+
+            return false;
+        }, created: stream => livestream = stream);
+
+        resumedAt.ShouldNotBe(DateTimeOffset.MinValue, "The stream should have resumed after the restart");
+        var elapsed = resumedAt - restartRequestedAt;
+        elapsed.TotalSeconds.ShouldBeLessThan(5, $"Restart took {elapsed.TotalSeconds:F1}s, expected under 5s");
+        log.ShouldContain(line => line.Contains("Settings changed; restarting the sender"));
+    }
+
+    [TestMethod]
+    public async Task SetVolume_WhileStreaming_AppliesWithoutRestart()
+    {
+        var playlist = new Playlist();
+        playlist.Add(Clips.PathTo("a.mp4"));
+
+        Livestream livestream = null!;
+        var volumeSet = false;
+
+        var log = await StreamAsync(playlist, async log =>
+        {
+            if (!volumeSet && log.Any(line => line.StartsWith("Playing ")))
+            {
+                volumeSet = true;
+                livestream.SetVolume(50);
+            }
+
+            // After setting volume, the stream should continue playing (no restart).
+            return volumeSet && log.Count(line => line.StartsWith("Playing ")) >= 2;
+        }, created: stream => livestream = stream);
+
+        Restarts(log).ShouldBeEmpty("SetVolume should not restart the sender");
+        log.ShouldNotContain(line => line.Contains("Settings changed; restarting the sender"));
+    }
+
+    [TestMethod]
+    public async Task SetResolution_WhileStreaming_AppliesWithoutRestart()
+    {
+        var playlist = new Playlist();
+        playlist.Add(Clips.PathTo("a.mp4"));
+
+        Livestream livestream = null!;
+        var resolutionSet = false;
+
+        var log = await StreamAsync(playlist, async log =>
+        {
+            if (!resolutionSet && log.Any(line => line.StartsWith("Playing ")))
+            {
+                resolutionSet = true;
+                livestream.SetResolution(new VideoSize(640, 360));
+            }
+
+            // After setting resolution, the stream should continue playing (no restart).
+            return resolutionSet && log.Count(line => line.StartsWith("Playing ")) >= 2;
+        }, created: stream => livestream = stream,
+            settings: new LivestreamSettings { VideoBitrateKbps = 500, Resolution = new VideoSize(320, 240) });
+
+        Restarts(log).ShouldBeEmpty("SetResolution should not restart the sender");
+        log.ShouldNotContain(line => line.Contains("Settings changed; restarting the sender"));
+    }
+
+    [TestMethod]
+    public async Task RequestRestart_ToRtmpServer_ReconnectsAndResumes()
+    {
+        var port = GetFreePort();
+        var log = new ConcurrentQueue<string>();
+        var first = _folder.PathTo("first.flv");
+        var second = _folder.PathTo("second.flv");
+        var destination = new RtmpDestination($"rtmp://127.0.0.1:{port}/live", "test-key");
+
+        Livestream livestream = null!;
+        var restartRequested = false;
+        using var dropFirst = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        var firstServer = StartRtmpServer(port, first, dropFirst.Token);
+        Task? secondServer = null;
+        using var stopSecond = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+
+        await RunAsync(new FolderSource(Clips.Path), destination: destination, log: log.Enqueue,
+            created: stream => livestream = stream, until: async () =>
+            {
+                // Once playing, request a restart.
+                if (!restartRequested && log.Any(line => line.StartsWith("Playing ")))
+                {
+                    restartRequested = true;
+                    livestream.RequestRestart();
+                }
+
+                // After the restart, the old connection is dropped. Start a new server.
+                if (restartRequested && secondServer is null)
+                {
+                    await dropFirst.CancelAsync();
+                    await firstServer.ContinueWith(_ => { }, TaskScheduler.Default);
+                    secondServer = StartRtmpServer(port, second, stopSecond.Token);
+                }
+
+                return secondServer is not null && await TestStream.HasStreamTimeAsync(second, 1, TestContext.CancellationToken);
+            });
+        await stopSecond.CancelAsync();
+        await (secondServer ?? Task.CompletedTask).ContinueWith(_ => { }, TaskScheduler.Default);
+
+        log.ShouldContain(line => line.Contains("Settings changed; restarting the sender"));
+        var lines = log.ToArray();
+        var restartIndex = Array.FindIndex(lines, line => line.Contains("Settings changed; restarting the sender"));
+        lines.Skip(restartIndex + 1).ShouldContain(line => line.StartsWith("Playing "), "Playing should go on after the restart");
+    }
+
+    [TestMethod]
     public async Task NowPlaying_WhileStreaming_SaysWhatIsOnAir()
     {
         var playlist = new Playlist();
