@@ -27,8 +27,9 @@
         <TextBlock Classes="label" Text="Logs folder" Margin="0,8,0,0" />
         <TextBlock Classes="secondary" TextWrapping="Wrap"
                    Text="{Binding LogsFolder}" />
+        <CheckBox Content="Write log files" IsChecked="{Binding LoggingEnabled}" />
         <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
-                   Text="Fixed; logs are always written here." />
+                   Text="Off by default. When on, logs are written to the folder above." />
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12" Margin="0,8,0,0">
             <Button Classes="outline" Content="Close" Click="Close" MinWidth="110" MinHeight="40"

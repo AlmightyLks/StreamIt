@@ -33,6 +33,9 @@ public sealed record AppSettings
     /// <summary>The folder videos processed ahead of time go to; null for the default inside Streamit's data folder.</summary>
     public string? ProcessedFolder { get; init; }
 
+    /// <summary>Whether log files are written; off by default.</summary>
+    public bool? LoggingEnabled { get; init; }
+
     /// <summary>The yt-dlp program YouTube sources are read with, when picked by hand rather than found on the PATH.</summary>
     public string? YtDlp { get; init; }
 

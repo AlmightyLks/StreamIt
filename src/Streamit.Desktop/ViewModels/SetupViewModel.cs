@@ -395,6 +395,7 @@ public partial class SetupViewModel : ViewModelBase
         Resume = settings.Resume ?? Resume;
         if (settings.ProcessedFolder is { } processedFolder && Directory.Exists(processedFolder))
             ProcessedFolder = processedFolder;
+        LoggingEnabled = settings.LoggingEnabled ?? false;
         ShowQualityDetails = false; // Restoring the fields marks them custom; they stay folded until asked for
         // Defer source loading until after the first render, so a large cache doesn't block it.
         Dispatcher.UIThread.Post(() => _ = LoadSourcesAsync(settings), DispatcherPriority.Background);
@@ -521,6 +522,7 @@ public partial class SetupViewModel : ViewModelBase
             Resume = Resume,
             ConvertAhead = ConvertAhead,
             ProcessedFolder = IsDefaultProcessedFolder ? null : ProcessedFolder,
+            LoggingEnabled = LoggingEnabled,
             YtDlp = YtDlpPath,
         });
     }
@@ -843,6 +845,10 @@ public partial class SetupViewModel : ViewModelBase
 
     /// <summary>The folder logs are written to; fixed, not changeable.</summary>
     public string LogsFolder => DiskUsage.LogsFolder;
+
+    /// <summary>Whether log files are written; off by default.</summary>
+    [ObservableProperty]
+    private bool _loggingEnabled;
 
     /// <summary>The processing folder as shown in the interface; "Default" when it is Streamit's own.</summary>
     public string ProcessedFolderDisplay => IsDefaultProcessedFolder ? "Default" : ProcessedFolder;

@@ -19,7 +19,7 @@ public partial class MainViewModel : ViewModelBase
     private static readonly string LogFolder = DiskUsage.LogsFolder;
 
     private readonly Keychain _keychain = new();
-    private readonly ILogger _log;
+    private ILogger _log = Serilog.Core.Logger.None;
     private CancellationTokenSource? _streamCancellation;
     private CancellationTokenSource? _statusClear;
     private Task? _streamTask;
@@ -29,9 +29,6 @@ public partial class MainViewModel : ViewModelBase
 
     public MainViewModel(AppSettings? settings = null)
     {
-        Directory.CreateDirectory(LogFolder);
-        _log = CreateLog();
-
         // The named profiles, and the Twitch sign-in store for exports that include secrets.
         var profileStore = ProfileStore.Load();
         var twitchStore = new TwitchKeychainStore(_keychain);
@@ -42,6 +39,12 @@ public partial class MainViewModel : ViewModelBase
             TwitchSignInStore = twitchStore,
         };
         Setup.LoadProfiles();
+        SetLoggingEnabled(Setup.LoggingEnabled);
+        Setup.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(SetupViewModel.LoggingEnabled))
+                SetLoggingEnabled(Setup.LoggingEnabled);
+        };
         Live.Setup = Setup;
         Setup.GoLiveRequested += (_, request) => _ = GoLiveAsync(request);
         Setup.CanClearPrepared = () => !IsLive;
@@ -267,6 +270,22 @@ public partial class MainViewModel : ViewModelBase
 
     private static string Redact(string text, string key) =>
         key.Length is 0 ? text : text.Replace(key, "****", StringComparison.Ordinal);
+
+    /// <summary>Turns file logging on or off, swapping the logger; the old one is disposed.</summary>
+    private void SetLoggingEnabled(bool enabled)
+    {
+        var previous = _log;
+        if (enabled)
+        {
+            Directory.CreateDirectory(LogFolder);
+            _log = CreateLog();
+        }
+        else
+        {
+            _log = Serilog.Core.Logger.None;
+        }
+        (previous as IDisposable)?.Dispose();
+    }
 
     private static ILogger CreateLog() => new LoggerConfiguration()
         .WriteTo.File(
