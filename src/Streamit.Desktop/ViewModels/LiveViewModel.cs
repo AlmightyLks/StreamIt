@@ -50,6 +50,12 @@ public partial class LiveViewModel : ViewModelBase
     /// <summary>The queue's own video for a path the stream plays, which may be a converted copy.</summary>
     public Func<string, string> OriginalOf { get; set; } = path => path;
 
+    /// <summary>The setup view's model, for showing the queue when not streaming.</summary>
+    public SetupViewModel? Setup { get; set; }
+
+    /// <summary>Whether a stream is running; the live view shows the queue when not.</summary>
+    public bool IsStreaming => _livestream is not null;
+
     /// <summary>The user asked to stop the stream.</summary>
     public event EventHandler? StopRequested;
 
@@ -150,6 +156,7 @@ public partial class LiveViewModel : ViewModelBase
         _downloadWasSlowAt = default;
         RefreshQueue();
         _timer.Start();
+        OnPropertyChanged(nameof(IsStreaming));
     }
 
     /// <summary>Forgets the stream, which the caller has stopped.</summary>
@@ -173,6 +180,7 @@ public partial class LiveViewModel : ViewModelBase
         _bitrateSamples.Clear();
         BitrateHistory = [];
         RefreshQueue();
+        OnPropertyChanged(nameof(IsStreaming));
     }
 
     [RelayCommand]

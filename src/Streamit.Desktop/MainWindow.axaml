@@ -10,7 +10,7 @@
         MinWidth="880" MinHeight="640"
         Background="{StaticResource BackdropBrush}">
 
-    <Grid RowDefinitions="*,Auto" ColumnDefinitions="Auto,*">
+    <Grid RowDefinitions="*,Auto" ColumnDefinitions="Auto,*,360">
 
         <!-- The rail: two pages, always reachable -->
         <Border Grid.RowSpan="2" Width="60" Background="{StaticResource SurfaceBrush}">
@@ -23,8 +23,7 @@
                     </StackPanel>
                 </RadioButton>
                 <RadioButton Classes="rail" GroupName="page"
-                             IsChecked="{Binding LivePage, Mode=TwoWay}"
-                             IsEnabled="{Binding IsLive}">
+                             IsChecked="{Binding LivePage, Mode=TwoWay}">
                     <StackPanel Spacing="3">
                         <PathIcon Data="F0 M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,5 A7,7 0 1 0 12,19 A7,7 0 1 0 12,5 Z M12,8.5 A3.5,3.5 0 1 0 12,15.5 A3.5,3.5 0 1 0 12,8.5 Z" />
                         <TextBlock Text="Live" />
@@ -53,6 +52,9 @@
             <views:SetupView DataContext="{Binding Setup}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).SetupPage}" />
             <views:LiveView DataContext="{Binding Live}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).LivePage}" />
         </Panel>
+
+        <!-- The destination and settings, always in view on both pages -->
+        <views:DestinationPanel Grid.Column="2" Grid.RowSpan="2" DataContext="{Binding Setup}" />
 
         <!-- The status strip, under the setup page while live -->
         <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource SurfaceBrush}" Height="42" Padding="20,0"

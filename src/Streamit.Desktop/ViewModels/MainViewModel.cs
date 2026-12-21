@@ -30,6 +30,7 @@ public partial class MainViewModel : ViewModelBase
         _log = CreateLog();
 
         Setup = new SetupViewModel(_keychain, settings);
+        Live.Setup = Setup;
         Setup.GoLiveRequested += (_, request) => _ = GoLiveAsync(request);
         Setup.CanClearPrepared = () => !IsLive;
         Live.StopRequested += (_, _) => _ = StopAsync();
