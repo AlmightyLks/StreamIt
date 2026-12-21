@@ -196,18 +196,23 @@ public partial class SetupViewModel : ViewModelBase
         LoadingChanged();
         try
         {
+            // Start them all without awaiting, so each source's Add runs on the UI thread and the
+            // listings load in parallel rather than one after another.
+            var tasks = new List<Task>();
             foreach (var saved in settings.Sources ?? [])
             {
                 if (saved is { YouTube: { } url, Mode: { } mode })
-                    await AddYouTubeSourceAsync(url, mode, saved.Title ?? url, saved.Enabled, saved.Excluded, save: false,
-                        tabs: saved.Tabs ?? YouTubeTabs.Videos, autoUpdate: saved.AutoUpdate ?? true, twitchCategory: saved.TwitchCategory);
+                    tasks.Add(AddYouTubeSourceAsync(url, mode, saved.Title ?? url, saved.Enabled, saved.Excluded, save: false,
+                        tabs: saved.Tabs ?? YouTubeTabs.Videos, autoUpdate: saved.AutoUpdate ?? true, twitchCategory: saved.TwitchCategory));
                 else if (saved.Folder is { } savedFolder)
-                    await AddSourceAsync(savedFolder, saved.Enabled, saved.Excluded, save: false, autoUpdate: saved.AutoUpdate ?? true,
-                        twitchCategory: saved.TwitchCategory);
+                    tasks.Add(AddSourceAsync(savedFolder, saved.Enabled, saved.Excluded, save: false, autoUpdate: saved.AutoUpdate ?? true,
+                        twitchCategory: saved.TwitchCategory));
             }
 
             if (settings.Sources is null && settings.Folder is { } folder && Directory.Exists(folder))
-                await AddSourceAsync(folder);
+                tasks.Add(AddSourceAsync(folder));
+
+            await Task.WhenAll(tasks);
         }
         finally
         {
