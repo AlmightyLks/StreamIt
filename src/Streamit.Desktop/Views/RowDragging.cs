@@ -200,10 +200,16 @@ internal static class RowDragging
                 Fade(row, row.DataContext == _dragged ? GapOpacity : 1);
         }
 
-        /// <summary>Scrolls the list while the pointer is near its top or bottom, faster the closer it is.</summary>
+        /// <summary>Scrolls the list while the pointer is near its top or bottom, faster the closer it is.
+        /// Above or below the list, the scroll is left alone.</summary>
         private void ScrollNearEdge()
         {
             if (_list.Scroll is not ScrollViewer scroller)
+                return;
+
+            // The pointer can leave the list mid-drag (over the live section, say); only its
+            // position inside the list counts for scrolling.
+            if (_pointer.Y < 0 || _pointer.Y > _list.Bounds.Height)
                 return;
 
             var speed = _pointer.Y < ScrollZone ? -(ScrollZone - _pointer.Y)
