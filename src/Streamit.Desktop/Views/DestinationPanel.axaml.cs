@@ -102,4 +102,10 @@ public partial class DestinationPanel : UserControl
         if (TopLevel.GetTopLevel(this) is Window owner)
             await TwitchSignInWindow.ShowAsync(owner, Model.Twitch);
     }
+
+    private async void OpenSettings(object? sender, RoutedEventArgs args)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+            await SettingsWindow.ShowAsync(owner, Model);
+    }
 }
