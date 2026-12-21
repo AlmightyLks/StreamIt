@@ -81,9 +81,9 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Add, remove and reorder queued videos without stopping the stream
   - The folder source still takes its snapshot per pass; the playlist is for live editing
   - The engine part; the controls come with the desktop app (Milestone 4), not the CLI
-- [x] Watchdog that restarts a stopped or stalled stream, waiting longer after each failure
+- [x] Watchdog that restarts a stopped or stalled stream, waiting a fixed 2 seconds between attempts
   - A failure is the sender `ffmpeg` exiting, or the stream time not moving for 15 seconds, read from `ffmpeg`'s progress output
-  - Waits of 1, 2, 4 … up to 60 seconds, back to 1 after a minute of healthy streaming; it retries forever, as a 24/7 stream should
+  - Fixed 2-second wait between retries; it retries forever, as a 24/7 stream should
   - Resumes the video that was on air, at the keyframe before where it stopped, so little is repeated and long videos don't start over
   - A wrong stream key is retried too: it looks the same as a temporary outage on the platform's side
 - [x] Observability of stream quality, read live while streaming
@@ -153,6 +153,10 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Live: Skip, Stop, health and uptime in a header, the preview with the video's progress and what's next, the numbers as tiles
 - [x] Playlist editing while live: add videos, remove queued ones and move them around
   - Only in the desktop app; the CLI keeps streaming a folder
+- [x] Volume and resolution changes apply at runtime, without restarting the stream
+  - Sent to the sender `ffmpeg` over ZeroMQ (`zmq`/`azmq` filters), taking effect on the next frame
+  - Frame rate and bitrate changes still need a restart; the app says so when they change
+  - Switching between "match the videos" (copy) and a quality preset (re-encode) restarts the sender, since the filter chain changes
 - [x] Stream key in the system keychain
   - Windows Credential Manager, the macOS Keychain, or the Linux Secret Service; without one, keys are kept for the session and the app says so
 - [x] Reminder to mark Twitch streams as reruns
