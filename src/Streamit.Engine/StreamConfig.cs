@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
+using Streamit.Engine.Twitch;
 using Streamit.Engine.YouTube;
 
 namespace Streamit.Engine;
@@ -64,6 +65,9 @@ public sealed record StreamConfig
     /// </summary>
     public string? PrepareFolder { get; init; }
 
+    /// <summary>What to set as the Twitch channel's title and category for each video.</summary>
+    public TwitchConfig? Twitch { get; init; }
+
     /// <summary>
     /// Reads a config file. Relative folders in it are relative to the folder the file is in.
     /// Throws <see cref="InvalidDataException"/> when the file isn't a valid config.
@@ -91,7 +95,12 @@ public sealed record StreamConfig
             YtDlp = config.YtDlp is { } ytDlp && ytDlp.IndexOfAny(['/', '\\']) >= 0 ? Resolve(ytDlp) : config.YtDlp,
             LogFolder = Resolve(config.LogFolder),
             PrepareFolder = Resolve(config.PrepareFolder),
+            Twitch = config.Twitch is { Categories: { } categories } twitch
+                ? twitch with { Categories = categories.ToDictionary(pair => IsLink(pair.Key) ? pair.Key : Path.GetFullPath(pair.Key, home), pair => pair.Value) }
+                : config.Twitch,
         };
+
+        static bool IsLink(string key) => Uri.TryCreate(key, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 
         string? Resolve(string? folder) => string.IsNullOrWhiteSpace(folder) ? null : Path.GetFullPath(folder, home);
     }
@@ -115,6 +124,7 @@ public sealed record StreamConfig
         Fps = Fps ?? fallback.Fps,
         LogFolder = LogFolder ?? fallback.LogFolder,
         PrepareFolder = PrepareFolder ?? fallback.PrepareFolder,
+        Twitch = Twitch?.Over(fallback.Twitch) ?? fallback.Twitch,
     };
 
     /// <summary>

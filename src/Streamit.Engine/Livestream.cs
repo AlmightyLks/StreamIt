@@ -73,6 +73,7 @@ public class Livestream
     public async Task StartAsync(ResumePoint? resume, CancellationToken cancellationToken)
     {
         running = true;
+        lastOnAir = null; // A new start announces its first video, even one that was on air when the last run ended
         restarting = false;
         try
         {
@@ -90,7 +91,7 @@ public class Livestream
 
         while (true)
         {
-            var session = new Session(resume, ReadRate);
+            var session = new Session(resume, ReadRate) { OnAirChanged = RaiseOnAirChanged };
             var started = Stopwatch.GetTimestamp();
 
             if (await RunSessionAsync(session, cancellationToken) is not { } failure)
@@ -478,6 +479,32 @@ public class Livestream
     /// while the stream isn't running.
     /// </summary>
     public (string Video, TimeSpan Position)? NowPlaying => currentSession?.OnAir;
+
+    /// <summary>
+    /// Raised with the video's path or link when a different video comes on air; not again for the same
+    /// one after a reconnect. Raised on a thread of its own, so a slow handler never holds up the stream.
+    /// </summary>
+    public event Action<string>? OnAirChanged;
+
+    private string? lastOnAir;
+
+    private void RaiseOnAirChanged(string video)
+    {
+        if (Interlocked.Exchange(ref lastOnAir, video) == video || OnAirChanged is not { } handlers)
+            return;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                handlers(video);
+            }
+            catch (Exception e)
+            {
+                Warn("Something following the stream failed when {Video} came on air: {Error}", video, e.Message);
+            }
+        });
+    }
 
     /// <summary>What the stream is doing right now.</summary>
     public StreamState State => !running ? StreamState.Stopped : currentSession?.State switch

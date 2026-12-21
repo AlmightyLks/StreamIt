@@ -41,6 +41,11 @@ internal sealed class Session(ResumePoint? start, double readRate = 1, TimeProvi
     private long _lastProgress = (time ?? TimeProvider.System).GetTimestamp();
     private int? _droppedFrames;
 
+    /// <summary>Called with the video when a different one comes on air, from the thread reading the progress.</summary>
+    public Action<string>? OnAirChanged { get; set; }
+
+    private string? _lastOnAir;
+
     /// <summary>Where this session started, or null for the first video.</summary>
     public ResumePoint? Start => start;
 
@@ -103,6 +108,11 @@ internal sealed class Session(ResumePoint? start, double readRate = 1, TimeProvi
             case "progress":
                 lock (_lock)
                     AddReport();
+                if (OnAirChanged is { } onAirChanged && OnAir?.Video is { } video && video != _lastOnAir)
+                {
+                    _lastOnAir = video;
+                    onAirChanged(video);
+                }
                 break;
         }
     }

@@ -67,4 +67,22 @@ public sealed class SessionTests
         session.OnProgress("out_time_us=6500000");
         session.OnAir.ShouldBe(("b.mp4", TimeSpan.FromSeconds(1.5)));
     }
+
+    [TestMethod]
+    public void OnAirChanged_RaisedOncePerVideo()
+    {
+        var session = new Session(null);
+        var raised = new List<string>();
+        session.OnAirChanged = raised.Add;
+        session.Played("a.mp4", TimeSpan.Zero, TimeSpan.Zero);
+        session.Played("b.mp4", TimeSpan.FromSeconds(2), TimeSpan.Zero);
+
+        foreach (var microseconds in new[] { 500_000, 1_000_000, 2_500_000, 3_000_000 })
+        {
+            session.OnProgress($"out_time_us={microseconds}");
+            session.OnProgress("progress=continue");
+        }
+
+        raised.ShouldBe(["a.mp4", "b.mp4"]);
+    }
 }

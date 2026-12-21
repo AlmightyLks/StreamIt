@@ -24,6 +24,15 @@ public sealed record StreamStatus
 
     /// <summary>Whether a video streamed from YouTube arrives slower than it is sent.</summary>
     public bool IsDownloadTooSlow { get; init; }
+
+    /// <summary>The Twitch title last set; null when Twitch isn't followed or nothing was set yet.</summary>
+    public string? TwitchTitle { get; init; }
+
+    /// <summary>The Twitch category last set.</summary>
+    public string? TwitchCategory { get; init; }
+
+    /// <summary>What keeps the Twitch title or category from following the stream, if anything.</summary>
+    public string? TwitchProblem { get; init; }
 }
 
 /// <summary>The answer to a command: what went wrong, if anything, and the status when that was asked for.</summary>

@@ -261,7 +261,8 @@ public enum YouTubeTabs
 }
 
 /// <summary>One YouTube video, as a channel or playlist lists it, with the channel tab it is on.</summary>
-public sealed record YouTubeVideo(string Id, string Title, TimeSpan? Duration, DateTimeOffset? Uploaded, YouTubeTabs Tab = YouTubeTabs.Videos)
+/// <param name="Game">The game YouTube lists for the video, once looked up with <see cref="YouTubeGame"/>; null until then or when it lists none.</param>
+public sealed record YouTubeVideo(string Id, string Title, TimeSpan? Duration, DateTimeOffset? Uploaded, YouTubeTabs Tab = YouTubeTabs.Videos, string? Game = null)
 {
     /// <summary>The video's own page, which is also what a streamed source plays.</summary>
     public string Url => $"https://www.youtube.com/watch?v={Id}";

@@ -67,6 +67,23 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
+    public async Task OnAirChanged_FollowsEachVideoOnce()
+    {
+        // Longer clips than the others: at test speed, a short one can go by between two progress reports.
+        var clips = _folder.PathTo("clips");
+        Directory.CreateDirectory(clips);
+        await Task.WhenAll(
+            TestVideos.TryCreateAsync(Path.Combine(clips, "a.mp4"), 4, TestContext.CancellationToken),
+            TestVideos.TryCreateAsync(Path.Combine(clips, "b.mp4"), 4, TestContext.CancellationToken));
+        var onAir = new ConcurrentQueue<string>();
+
+        await StreamAsync(new FolderSource(clips), until: _ => Task.FromResult(onAir.Count >= 3),
+            created: livestream => livestream.OnAirChanged += onAir.Enqueue);
+
+        onAir.Select(Path.GetFileName).Take(3).ShouldBe(["a.mp4", "b.mp4", "a.mp4"]);
+    }
+
+    [TestMethod]
     public async Task StartAsync_WithBitrate_ReencodesVideo()
     {
         await StreamAsync(new FolderSource(Clips.Path), until: _ => OutputReachesAsync(2.5), new() { VideoBitrateKbps = 300 });
