@@ -23,12 +23,16 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        // The last window size, so the app opens the way it was left.
-        if (settings is { Width: { } width, Height: { } height })
+        // The last window size, so the app opens the way it was left. Kept in its own file,
+        // apart from the configuration.
+        if (WindowGeometry.Load() is { } geometry)
         {
-            Width = width;
-            Height = height;
-            if (settings.Maximized is true)
+            if (geometry is { Width: { } width, Height: { } height })
+            {
+                Width = width;
+                Height = height;
+            }
+            if (geometry.Maximized is true)
                 WindowState = WindowState.Maximized;
         }
 
@@ -151,14 +155,14 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel vm)
             return;
 
-        var settings = vm.Setup.Capture() with
+        vm.Setup.Capture().Save();
+        vm.Setup.SaveActiveProfile();
+        new WindowGeometry
         {
             Width = Width,
             Height = Height,
             Maximized = WindowState is WindowState.Maximized,
-        };
-        settings.Save();
-        vm.Setup.SaveActiveProfile();
+        }.Save();
     }
 
     private static WindowIcon MakeIcon(Color color)

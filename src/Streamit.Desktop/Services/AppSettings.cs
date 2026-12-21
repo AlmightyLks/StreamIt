@@ -6,14 +6,12 @@ using Streamit.Engine.YouTube;
 namespace Streamit.Desktop.Services;
 
 /// <summary>
-/// The app's settings between runs: the window's size, and the last setup, so the app opens ready
-/// to go live again. Stream keys are not here; they live in the system's credential store.
+/// The app's configuration: everything the user sets up, in one format shared by the backend
+/// profile store and the JSON export. Window geometry lives in a separate file; stream keys and
+/// sign-in tokens are never here unless an export explicitly includes them.
 /// </summary>
 public sealed record AppSettings
 {
-    public double? Width { get; init; }
-    public double? Height { get; init; }
-    public bool? Maximized { get; init; }
     public string? Destination { get; init; }
     /// <summary>The single video folder of older versions; read once into <see cref="Sources"/>.</summary>
     public string? Folder { get; init; }
@@ -56,6 +54,9 @@ public sealed record AppSettings
 
     /// <summary>Videos with a Twitch category of their own; a null category gives the fallback on purpose.</summary>
     public Dictionary<string, TwitchCategory?>? TwitchVideoCategories { get; init; }
+
+    /// <summary>Secrets for an export that explicitly included them; always null in the backend store.</summary>
+    public ExportSecrets? Secrets { get; init; }
 
     private static readonly string Path = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
@@ -106,6 +107,7 @@ public sealed record SavedSource(
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(AppSettings))]
+[JsonSerializable(typeof(ExportSecrets))]
 [JsonSerializable(typeof(PlayedVideo[]))]
 [JsonSerializable(typeof(CachedSource))]
 internal sealed partial class AppSettingsJsonContext : JsonSerializerContext;

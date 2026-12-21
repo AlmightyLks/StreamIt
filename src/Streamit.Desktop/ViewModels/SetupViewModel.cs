@@ -350,16 +350,14 @@ public partial class SetupViewModel : ViewModelBase
 
         try
         {
-            var export = ConfigExporter.Read(path);
+            var settings = ConfigExporter.Read(path);
 
             if (Confirm is { } confirm
                 && !await confirm($"Replace the configuration \"{ActiveProfileName}\" with the one from {System.IO.Path.GetFileName(path)}?", "Import", true))
                 return;
 
-            var settings = ConfigExporter.ToAppSettings(export);
-
             // Secrets in the file go into the credential store only when the user agrees.
-            if (export.Secrets is { } secrets && Confirm is { } confirmSecrets
+            if (settings.Secrets is { } secrets && Confirm is { } confirmSecrets
                 && await confirmSecrets("This file contains a stream key and Twitch sign-in. Store them in your credential store?", "Store secrets", true))
             {
                 if (secrets.StreamKey is { } key && settings.Destination is { } destination)
@@ -367,6 +365,9 @@ public partial class SetupViewModel : ViewModelBase
                 if (secrets.TwitchSignIn is { } signIn && TwitchSignInStore is { } store)
                     await store.SaveAsync(signIn, CancellationToken.None);
             }
+
+            // The imported secrets must not linger in the applied settings.
+            settings = settings with { Secrets = null };
 
             ResetForProfile();
             Apply(settings);
