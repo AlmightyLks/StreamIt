@@ -108,8 +108,15 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - `--youtube-key` or `STREAMIT_YOUTUBE_KEY`, `--twitch-key` or `STREAMIT_TWITCH_KEY`
   - An option wins over the environment; a key for both platforms stops with an error instead of guessing
   - Variables are read when streaming starts, not as default values, so `--help` never prints a key
-- [ ] `init`, `prepare`, `run`, `status`, `skip`, `stop`, `service install`
-- [ ] `status`, `skip` and `stop` talk to the running stream over a local Unix socket
+- [x] `run`, `status`, `skip` and `stop`
+  - `run` is required to stream: `streamit run <folders>`, with every option as before
+  - `status`, `skip` and `stop` talk to the running stream over a local Unix socket, in a folder only its user can open; no network port is involved
+  - `status` shows the state, what is on air and next, uptime, bitrate, frame rate, dropped frames and a download that can't keep up
+  - `stop` returns once the stream has ended, and `run` then exits with 0
+  - Several streams can run at once, told apart by `--name`; a second one with the same name is refused
+- [ ] `prepare`: convert every video and exit, without streaming
+- [ ] `service install`: run as a systemd service, started at boot and again after a crash
+- [ ] `init`: ask for the basics and write the config file
 - [x] Read a JSON input file as an alternative to command-line arguments (`--config streamit.json`)
   - `folder`, `folders`, `exclude`, `destination` (`local`, `youtube` or `twitch`), `port`, `bitrate`, `resolution`, `fps`, `prepareFolder` and `logFolder`, all optional; comments and trailing commas are allowed
   - An option given on the command line wins over the file; relative folders in the file are relative to the file

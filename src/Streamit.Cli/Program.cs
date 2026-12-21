@@ -1,9 +1,11 @@
 ﻿using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.Globalization;
+using System.Net.Sockets;
 using Serilog;
 using Serilog.Events;
 using Streamit.Engine;
+using Streamit.Engine.Control;
 using Streamit.Engine.Destinations;
 using Streamit.Engine.Sources;
 using Streamit.Engine.YouTube;
@@ -111,7 +113,9 @@ var logFolderOption = new Option<string?>("--log-folder")
     Description = "Where to write log files, one per day; the newest 14 are kept",
 };
 
-var rootCommand = new RootCommand("Streams folders of videos, and YouTube channels and playlists, as one continuous livestream")
+var nameOption = ControlCommands.NameOption("What to call this stream, to run several at once and pick one with status, skip and stop");
+
+var runCommand = new Command("run", "Stream until stopped, with Ctrl+C or the stop command")
 {
     folderArgument,
     excludeOption,
@@ -127,10 +131,15 @@ var rootCommand = new RootCommand("Streams folders of videos, and YouTube channe
     fpsOption,
     prepareOption,
     logFolderOption,
+    nameOption,
 };
 
-rootCommand.SetAction(async (parseResult, cancellationToken) =>
+runCommand.SetAction(async (parseResult, interrupted) =>
 {
+    // Ended by Ctrl+C, the system asking it to, or the stop command.
+    using var stopping = CancellationTokenSource.CreateLinkedTokenSource(interrupted);
+    var cancellationToken = stopping.Token;
+
     var configPath = parseResult.GetValue(configOption);
     StreamConfig config;
     ConversionProfile profile;
@@ -185,9 +194,7 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
     }
 
     List<FolderSource> sources = [.. config.CreateSources()];
-    var dataFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
-        "streamit");
+    var dataFolder = ControlCommands.DataFolder;
     var logFolder = Path.GetFullPath(config.LogFolder ?? Path.Combine(dataFolder, "logs"));
     using var log = new LoggerConfiguration()
         .WriteTo.Console(
@@ -210,13 +217,43 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
         _ => LogEventLevel.Information,
     }, entry.Template, entry.Values);
 
+    List<YouTubeDownloader> downloaders = [];
+    List<YouTubeSource> youTubeSources = [];
+    Livestream? livestream = null;
+    DateTimeOffset? startedAt = null;
+    var destinationName = destination switch
+    {
+        YouTubeDestination => "YouTube",
+        TwitchDestination => "Twitch",
+        LocalDestination local => $"local port {local.Port}",
+        _ => destination.ToString(),
+    };
+
+    // Takes status, skip and stop from the first moment, also while videos are still being converted.
+    var name = parseResult.GetValue(nameOption)!;
+    ControlServer? control = null;
+    try
+    {
+        control = await ControlServer.StartAsync(ControlSocket.PathFor(dataFolder, name),
+            GetStatusAsync, () => livestream?.Skip() is true, stopping.Cancel, cancellationToken);
+        if (control is null)
+        {
+            Console.Error.WriteLine($"A stream named {name} is already running. Stop it first, or give this one another name with --name.");
+            return 1;
+        }
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or SocketException or ArgumentException)
+    {
+        // Streaming matters more than being able to control it from outside.
+        log.Warning("The status, skip and stop commands won't reach this stream: {Error}", e.Message);
+    }
+
+    await using var controlled = control; // Closed last, which tells the stop command that the stream has ended
+
     // Everything but the stream key, which the destination leaves out.
     if (configPath is not null)
         log.Information("Config file: {Config}", Path.GetFullPath(configPath));
     log.Information("Log files: {LogFolder}", logFolder);
-
-    List<YouTubeDownloader> downloaders = [];
-    List<YouTubeSource> youTubeSources = [];
 
     try
     {
@@ -317,7 +354,7 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
 
         log.Information("Streaming to {Destination}", destination.ToString());
         using var several = new MultiSource(streamed);
-        var livestream = new Livestream
+        livestream = new Livestream
         {
             Source = streamed.Count is 1 ? streamed[0] : several,
             Destination = destination,
@@ -326,6 +363,7 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
             YtDlp = ytDlp,
         };
 
+        startedAt = DateTimeOffset.Now;
         try
         {
             await livestream.StartAsync(cancellationToken);
@@ -381,7 +419,44 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
     }
 
     return 0;
+
+    async Task<StreamStatus> GetStatusAsync(CancellationToken ct)
+    {
+        if (livestream is not { } stream)
+            return new StreamStatus { Destination = destinationName };
+
+        var (onAir, numbers) = (stream.NowPlaying, stream.GetStatistics());
+        var next = onAir is { } playing
+            ? await stream.Source.GetNextVideoAsync(playing.Video, ct) ?? await stream.Source.GetNextVideoAsync(null, ct)
+            : null;
+
+        return new StreamStatus
+        {
+            State = stream.State,
+            Destination = destinationName,
+            Uptime = DateTimeOffset.Now - startedAt,
+            NowPlaying = onAir is { } now ? TitleOf(now.Video) : null,
+            Position = onAir?.Position,
+            Length = onAir is { } current ? Listed(current.Video) is { } listed ? listed.Duration : await Livestream.GetDurationAsync(current.Video, ct) : null,
+            Next = next is null ? null : TitleOf(next),
+            BitrateKbps = numbers.BitrateKbps,
+            FrameRate = numbers.FrameRate,
+            DroppedFrames = numbers.DroppedFrames,
+            IsDownloadTooSlow = stream.IsDownloadTooSlow,
+        };
+    }
+
+    // A video streamed from YouTube is known only by its link; its listing has its title and length.
+    YouTubeVideo? Listed(string video) =>
+        youTubeSources.SelectMany(source => source.Listing?.Videos ?? []).FirstOrDefault(listed => listed.Url == video);
+
+    string TitleOf(string video) =>
+        Listed(video)?.Title ?? (YtDlp.IsWebAddress(video) ? video : Path.GetFileNameWithoutExtension(video));
 });
+
+var rootCommand = new RootCommand("Streams folders of videos, and YouTube channels and playlists, as one continuous livestream") { runCommand };
+foreach (var command in ControlCommands.Create())
+    rootCommand.Add(command);
 
 return await rootCommand.Parse(args).InvokeAsync();
 
