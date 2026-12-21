@@ -42,6 +42,12 @@ public class Livestream
     /// <summary>The video being fed, which a skip ends early; null between videos.</summary>
     private volatile CancellationTokenSource? skipping;
 
+    /// <summary>Whether a settings change asked for the sender to restart; the session CTS is cancelled.</summary>
+    private volatile bool restartRequested;
+
+    /// <summary>The CTS of the current sender session, so a settings change can cancel it.</summary>
+    private volatile CancellationTokenSource? currentSessionCts;
+
     /// <summary>
     /// How fast to send, as a multiple of real time. Only tests change it, to run quicker.
     /// </summary>
@@ -97,6 +103,14 @@ public class Livestream
             if (await RunSessionAsync(session, cancellationToken) is not { } failure)
                 return;
 
+            // A settings change asked for a restart: go again at once, without counting a failure.
+            if (failure == RestartRequestedSentinel)
+            {
+                restarting = false;
+                resume = session.GetResumePoint();
+                continue;
+            }
+
             restarting = true;
             failuresInARow = Stopwatch.GetElapsedTime(started) >= HealthyAfter ? 1 : failuresInARow + 1;
             resume = session.GetResumePoint();
@@ -129,6 +143,7 @@ public class Livestream
         var hasVideos = true;
         var stalled = false;
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        currentSessionCts = sessionCts;
         using var watchCts = new CancellationTokenSource();
 
         // Restarts the sender when the stream time stops moving forward, even if ffmpeg itself never gives up.
@@ -185,13 +200,23 @@ public class Livestream
         {
             return $"The stream stalled: nothing was sent for {StallTimeout.TotalSeconds:0.###} s";
         }
+        catch (OperationCanceledException) when (restartRequested && !cancellationToken.IsCancellationRequested)
+        {
+            restartRequested = false;
+            return RestartRequestedSentinel;
+        }
         finally
         {
             currentSession = null;
+            currentSessionCts = null;
+            restartRequested = false;
             await watchCts.CancelAsync();
             await watching;
         }
     }
+
+    /// <summary>Returned by <see cref="RunSessionAsync"/> when a settings change asked for a restart.</summary>
+    private const string RestartRequestedSentinel = "\0restart";
 
     private void Info(string template, params object?[] values) => Write(LogSeverity.Information, template, values);
 
@@ -539,6 +564,19 @@ public class Livestream
 
         video.Cancel();
         return true;
+    }
+
+    /// <summary>
+    /// Restarts the sender with the current <see cref="Settings"/> and <see cref="Destination"/>,
+    /// resuming where it left off. Does nothing when the stream is not running.
+    /// </summary>
+    public void RequestRestart()
+    {
+        if (!running || currentSessionCts is not { } cts)
+            return;
+
+        restartRequested = true;
+        cts.Cancel();
     }
 
     /// <summary>Streamit's own process and every ffmpeg process on the machine, which are its own.</summary>

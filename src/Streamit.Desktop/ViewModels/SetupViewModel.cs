@@ -813,6 +813,26 @@ public partial class SetupViewModel : ViewModelBase
         return withGame && youTubeId is not null ? info with { YouTubeGame = await _youTubeGames.GetAsync(youTubeId, ct) } : info;
     }
 
+    /// <summary>Builds the engine settings from the current quality, volume and encoder choices.</summary>
+    public LivestreamSettings? BuildSettings()
+    {
+        var choice = QualityChoice(out var problem);
+        if (problem is not null)
+        {
+            Status = problem;
+            return null;
+        }
+
+        var settings = new LivestreamSettings { Encoder = Encoder, VolumePercent = Volume };
+        if (choice is { } quality)
+        {
+            settings.VideoBitrateKbps = quality.BitrateKbps;
+            settings.Resolution = quality.Size;
+            settings.FrameRate = quality.FrameRate;
+        }
+        return settings;
+    }
+
     /// <summary>The Go live button's words, naming where the stream goes.</summary>
     public string GoLiveText => Destination switch
     {
@@ -1197,13 +1217,9 @@ public partial class SetupViewModel : ViewModelBase
                 return;
             }
 
-            var settings = new LivestreamSettings { Encoder = Encoder, VolumePercent = Volume };
-            if (choice is { } quality)
-            {
-                settings.VideoBitrateKbps = quality.BitrateKbps;
-                settings.Resolution = quality.Size;
-                settings.FrameRate = quality.FrameRate;
-            }
+            var settings = BuildSettings();
+            if (settings is null)
+                return;
 
             if (ConvertAhead)
             {

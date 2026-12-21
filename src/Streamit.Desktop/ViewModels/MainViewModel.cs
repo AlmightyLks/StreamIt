@@ -21,6 +21,7 @@ public partial class MainViewModel : ViewModelBase
     private readonly ILogger _log;
     private CancellationTokenSource? _streamCancellation;
     private Task? _streamTask;
+    private Livestream? _livestream;
     private bool _streamingCopies;
     private TwitchChannelUpdater? _twitch;
 
@@ -34,6 +35,26 @@ public partial class MainViewModel : ViewModelBase
         Setup.GoLiveRequested += (_, request) => _ = GoLiveAsync(request);
         Setup.CanClearPrepared = () => !IsLive;
         Live.StopRequested += (_, _) => _ = StopAsync();
+
+        // While live, changing quality, volume or destination applies at once: rebuild the
+        // settings and ask the engine to restart the sender with them.
+        Setup.PropertyChanged += (_, args) =>
+        {
+            if (!IsLive || _livestream is null)
+                return;
+
+            if (args.PropertyName is nameof(SetupViewModel.Preset) or nameof(SetupViewModel.SelectedResolution)
+                or nameof(SetupViewModel.FrameRate) or nameof(SetupViewModel.BitrateText)
+                or nameof(SetupViewModel.Volume)
+                or nameof(SetupViewModel.WidthText) or nameof(SetupViewModel.HeightText))
+            {
+                if (Setup.BuildSettings() is { } settings)
+                {
+                    _livestream.Settings = settings;
+                    _livestream.RequestRestart();
+                }
+            }
+        };
 
         // The live queue follows the sources: new videos join it, and excluding works from either page.
         // A stream of converted copies doesn't take new originals, which would need converting first.
@@ -92,7 +113,7 @@ public partial class MainViewModel : ViewModelBase
                 _ => new LocalDestination(),
             };
 
-            var livestream = new Livestream
+            _livestream = new Livestream
             {
                 Source = request.Playlist,
                 Destination = destination,
@@ -101,17 +122,17 @@ public partial class MainViewModel : ViewModelBase
                 YtDlp = request.YtDlp,
             };
 
-            Live.Attach(livestream, request.Playlist, Name(request.Destination), request.Destination is StreamDestination.Twitch);
+            Live.Attach(_livestream, request.Playlist, Name(request.Destination), request.Destination is StreamDestination.Twitch);
             if (request.Destination is StreamDestination.Twitch && Setup.Twitch is { Auth: { } auth, Client: { } client })
             {
                 // Started even with nothing to follow, so turning the title or category on while live takes effect.
                 _twitch = new TwitchChannelUpdater(auth, client, Setup.Twitch.Settings(Setup.Sources), Setup.DescribeAsync, WriteEntry,
                     signInHint: "Sign in on the setup page.");
-                livestream.OnAirChanged += _twitch.OnAir;
+                _livestream.OnAirChanged += _twitch.OnAir;
                 Live.Twitch = _twitch;
             }
             _streamCancellation = new CancellationTokenSource();
-            _streamTask = livestream.StartAsync(request.Resume, _streamCancellation.Token);
+            _streamTask = _livestream.StartAsync(request.Resume, _streamCancellation.Token);
             _streamingCopies = request.Converted;
             IsLive = true;
             _ = WatchForEndAsync(_streamTask);
@@ -160,6 +181,7 @@ public partial class MainViewModel : ViewModelBase
 
         _streamCancellation = null;
         _streamTask = null;
+        _livestream = null;
         if (_twitch is { } twitch)
         {
             _twitch = null;
