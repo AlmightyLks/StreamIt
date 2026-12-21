@@ -547,7 +547,7 @@ public partial class SetupViewModel : ViewModelBase
     /// The saved play order as source-indexed entries: a file name within its source folder, or a
     /// YouTube video id. Videos added by hand get source -1 with their full path or URL.
     /// </summary>
-    private VideoOrderEntry ToOrderEntry(VideoItemViewModel video)
+    internal VideoOrderEntry ToOrderEntry(VideoItemViewModel video)
     {
         if (video.Source is not { } source)
             return new VideoOrderEntry(-1, video.Path);
@@ -563,7 +563,7 @@ public partial class SetupViewModel : ViewModelBase
     }
 
     /// <summary>The YouTube video id out of a watch URL, or null when the path isn't one.</summary>
-    private static string? YouTubeIdOf(string path)
+    internal static string? YouTubeIdOf(string path)
     {
         if (!path.Contains("youtube.com/watch", StringComparison.OrdinalIgnoreCase)
             && !path.Contains("youtu.be/", StringComparison.OrdinalIgnoreCase))
@@ -627,7 +627,7 @@ public partial class SetupViewModel : ViewModelBase
     }
 
     /// <summary>The full path or URL an order entry refers to, or null when its source is gone.</summary>
-    private string? ResolveOrderEntry(VideoOrderEntry entry)
+    internal string? ResolveOrderEntry(VideoOrderEntry entry)
     {
         if (entry.Source < 0 || entry.Source >= Sources.Count)
             return entry.Source < 0 ? entry.Id : null;

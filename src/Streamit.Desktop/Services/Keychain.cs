@@ -117,7 +117,7 @@ public sealed class Keychain
     }
 
     /// <summary>Picks the native backend for the current OS.</summary>
-    private static ISecretBackend PickBackend()
+    internal static ISecretBackend PickBackend()
     {
         if (OperatingSystem.IsWindows())
             return new WindowsCredentialBackend();

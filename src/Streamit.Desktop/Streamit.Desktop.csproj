@@ -27,5 +27,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Streamit.Engine\Streamit.Engine.csproj" />
+    <InternalsVisibleTo Include="Streamit.Tests" />
   </ItemGroup>
 </Project>
