@@ -652,6 +652,10 @@ public partial class SetupViewModel : ViewModelBase
         if (IsBusy || CanClearPrepared?.Invoke() is false)
             return;
 
+        if (Confirm is { } confirm
+            && !await confirm("Delete all converted videos? They will need to be converted again before the next stream.", "Delete", true))
+            return;
+
         try
         {
             DiskUsage.ClearPrepared();
@@ -1341,6 +1345,15 @@ public partial class SetupViewModel : ViewModelBase
             {
                 item.State = VideoItemViewModel.PlayState.Failed;
                 failed++;
+            }
+            catch (OperationCanceledException)
+            {
+                item.State = VideoItemViewModel.PlayState.Queued;
+                // Keep the copies converted so far; the next run skips files already on disk.
+                _copies = copies;
+                OnPropertyChanged(nameof(AllConverted));
+                OnPropertyChanged(nameof(ConversionPending));
+                throw;
             }
         }
 

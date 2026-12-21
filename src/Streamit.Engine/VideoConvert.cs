@@ -28,33 +28,37 @@ public static class VideoConvert
         var partial = output + ".part";
         var errors = new StringBuilder();
 
-        var result = await Cli.Wrap("ffmpeg")
-            .WithArguments([
-                "-hide_banner",                                 // Skip the version banner
-                "-loglevel", "error",                           // Only log errors
-                "-y",                                           // Overwrite a partial conversion left over from an earlier run
-                .. profile.Encoder.GetGlobalArguments(),        // The GPU device, when the encoder needs one
-                "-i", input,                                    // The video to convert
-                .. profile.Encoder.GetEncodeArguments(profile.BitrateKbps), // H.264 at a constant bitrate, a keyframe every 2 seconds
-                .. profile.Encoder.GetFilterArguments(profile.Resolution, profile.FrameRate), // One size and frame rate for every video
-                "-c:a", "aac",                                  // AAC audio
-                "-b:a", $"{AudioBitrateKbps}k",                 // At one bitrate
-                "-f", "mp4",                                    // The .part name hides the format, so say it
-                partial,                                        // Output file, moved into place below
-            ])
-            .WithStandardErrorPipe(PipeTarget.ToStringBuilder(errors))
-            .WithValidation(CommandResultValidation.None)
-            .ExecuteAsync(ct);
-
-        if (result.ExitCode != 0)
+        try
         {
-            // The partial file may never have been created, e.g. when its folder was missing.
+            var result = await Cli.Wrap("ffmpeg")
+                .WithArguments([
+                    "-hide_banner",                             // Skip the version banner
+                    "-loglevel", "error",                       // Only log errors
+                    "-y",                                       // Overwrite a partial conversion left over from an earlier run
+                    .. profile.Encoder.GetGlobalArguments(),    // The GPU device, when the encoder needs one
+                    "-i", input,                                // The video to convert
+                    .. profile.Encoder.GetEncodeArguments(profile.BitrateKbps), // H.264 at a constant bitrate, a keyframe every 2 seconds
+                    .. profile.Encoder.GetFilterArguments(profile.Resolution, profile.FrameRate), // One size and frame rate for every video
+                    "-c:a", "aac",                              // AAC audio
+                    "-b:a", $"{AudioBitrateKbps}k",             // At one bitrate
+                    "-f", "mp4",                                // The .part name hides the format, so say it
+                    partial,                                    // Output file, moved into place below
+                ])
+                .WithStandardErrorPipe(PipeTarget.ToStringBuilder(errors))
+                .WithValidation(CommandResultValidation.None)
+                .ExecuteAsync(ct);
+
+            if (result.ExitCode != 0)
+                throw new InvalidOperationException($"ffmpeg could not convert {input}: {errors.ToString().Trim()}");
+
+            File.Move(partial, output, overwrite: true);
+        }
+        finally
+        {
+            // A failed or cancelled conversion leaves no half-written file behind.
             if (File.Exists(partial))
                 File.Delete(partial);
-            throw new InvalidOperationException($"ffmpeg could not convert {input}: {errors.ToString().Trim()}");
         }
-
-        File.Move(partial, output, overwrite: true);
     }
 
     /// <summary>
