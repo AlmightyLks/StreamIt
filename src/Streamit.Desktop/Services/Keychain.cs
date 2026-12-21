@@ -1,15 +1,6 @@
-// Credential store backends vendored from https://github.com/kerem-acer/latchkey (MIT License).
-// See Services/CredentialStore/ for the platform implementations.
+using Latchkey;
 
 namespace Streamit.Desktop.Services;
-
-using System.Buffers;
-using System.Security.Cryptography;
-using System.Text;
-using Streamit.Desktop.Services.CredentialStore;
-using Streamit.Desktop.Services.CredentialStore.Linux;
-using Streamit.Desktop.Services.CredentialStore.Mac;
-using Streamit.Desktop.Services.CredentialStore.Windows;
 
 /// <summary>
 /// Keeps stream keys in the operating system's credential store: Windows Credential Manager, the
@@ -19,24 +10,30 @@ using Streamit.Desktop.Services.CredentialStore.Windows;
 public sealed class Keychain
 {
     private const string ServiceName = "app.streamit.desktop";
-    private const string DisplayName = "Streamit";
-    private const int StackAllocThreshold = 256;
-
-    private readonly ISecretBackend _backend;
-    private readonly ArrayPool<byte> _pool = ArrayPool<byte>.Shared;
+    private readonly ILatchkey _store;
 
     /// <summary>Why keys can't be saved for good, or null when the system's store is in use.</summary>
     public string? Problem { get; }
 
     public Keychain()
     {
-        _backend = PickBackend();
-
-        if (!_backend.IsAvailable)
+        try
         {
-            Problem = "The system's credential store is not available. "
+            _store = LatchkeyFactory.Create(new LatchkeyOptions { ServiceName = ServiceName, DisplayName = "Streamit" });
+
+            // Say what's wrong up front, not when the first key is saved. Asking for a key that
+            // isn't there touches the store without creating anything.
+            _store.Contains("probe");
+        }
+        catch (LatchkeyException e)
+        {
+            Problem = $"The system's credential store is not available ({e.Message}). "
                 + "Stream keys are kept for this session only and not saved.";
-            _backend = new InMemoryBackend();
+            _store = LatchkeyFactory.Create(new LatchkeyOptions
+            {
+                ServiceName = ServiceName,
+                Backend = LatchkeyBackend.InMemory,
+            });
         }
     }
 
@@ -53,80 +50,44 @@ public sealed class Keychain
         DeleteSecretAsync(KeyName(platform), cancellationToken);
 
     /// <summary>A saved secret by its name, or null when none is saved.</summary>
-    public Task<string?> GetSecretAsync(string name, CancellationToken cancellationToken = default)
+    public async Task<string?> GetSecretAsync(string name, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var bytes = _backend.Retrieve(ServiceName, name);
-            if (bytes is null)
-                return Task.FromResult<string?>(null);
-
-            try
-            {
-                return Task.FromResult<string?>(Encoding.UTF8.GetString(bytes));
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(bytes);
-            }
+            return await _store.GetAsync(Entry(name), cancellationToken);
         }
-        catch (KeychainException)
+        catch (LatchkeyException)
         {
-            return Task.FromResult<string?>(null);
+            return null;
         }
     }
 
     /// <summary>Saves a secret by its name, or keeps it for the session when there is no store.</summary>
-    public Task SetSecretAsync(string name, string secret, CancellationToken cancellationToken = default)
+    public async Task SetSecretAsync(string name, string secret, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        ArgumentNullException.ThrowIfNull(secret);
-
-        var maxBytes = Encoding.UTF8.GetMaxByteCount(secret.Length);
-        var rented = _pool.Rent(maxBytes);
         try
         {
-            var written = Encoding.UTF8.GetBytes(secret, rented);
-            _backend.Store(ServiceName, name, rented.AsSpan(0, written), DisplayName);
+            await _store.SetAsync(Entry(name), secret, cancellationToken);
         }
-        catch (KeychainException)
+        catch (LatchkeyException)
         {
             // Without a store the key only lives in memory; the UI says so through Problem.
         }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, maxBytes));
-            _pool.Return(rented);
-        }
-        return Task.CompletedTask;
     }
 
     /// <summary>Forgets a secret by its name, when one is saved.</summary>
-    public Task DeleteSecretAsync(string name, CancellationToken cancellationToken = default)
+    public async Task DeleteSecretAsync(string name, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            _backend.Remove(ServiceName, name);
+            await _store.DeleteAsync(Entry(name), cancellationToken);
         }
-        catch (KeychainException)
+        catch (LatchkeyException)
         {
         }
-        return Task.CompletedTask;
-    }
-
-    /// <summary>Picks the native backend for the current OS.</summary>
-    internal static ISecretBackend PickBackend()
-    {
-        if (OperatingSystem.IsWindows())
-            return new WindowsCredentialBackend();
-        if (OperatingSystem.IsMacOS())
-            return new MacKeychainBackend();
-        if (OperatingSystem.IsLinux())
-            return new SecretServiceBackend();
-        return new InMemoryBackend();
     }
 
     private static string KeyName(string platform) => $"{platform}.stream-key";
+
+    private static string Entry(string name) => $"{ServiceName}.{name}";
 }

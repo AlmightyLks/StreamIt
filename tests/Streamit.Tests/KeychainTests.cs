@@ -1,42 +1,11 @@
 using Shouldly;
 using Streamit.Desktop.Services;
-using Streamit.Desktop.Services.CredentialStore;
-using Streamit.Desktop.Services.CredentialStore.Linux;
-using Streamit.Desktop.Services.CredentialStore.Mac;
-using Streamit.Desktop.Services.CredentialStore.Windows;
 
 namespace Streamit.Tests;
 
 [TestClass]
 public sealed class KeychainTests
 {
-    [TestMethod]
-    public void PickBackend_OnWindows_ReturnsWindowsBackend()
-    {
-        if (!OperatingSystem.IsWindows())
-            Assert.Inconclusive("Not running on Windows.");
-
-        Keychain.PickBackend().ShouldBeOfType<WindowsCredentialBackend>();
-    }
-
-    [TestMethod]
-    public void PickBackend_OnMac_ReturnsMacBackend()
-    {
-        if (!OperatingSystem.IsMacOS())
-            Assert.Inconclusive("Not running on macOS.");
-
-        Keychain.PickBackend().ShouldBeOfType<MacKeychainBackend>();
-    }
-
-    [TestMethod]
-    public void PickBackend_OnLinux_ReturnsSecretServiceBackend()
-    {
-        if (!OperatingSystem.IsLinux())
-            Assert.Inconclusive("Not running on Linux.");
-
-        Keychain.PickBackend().ShouldBeOfType<SecretServiceBackend>();
-    }
-
     [TestMethod]
     public async Task SetThenGet_RoundTrips()
     {
