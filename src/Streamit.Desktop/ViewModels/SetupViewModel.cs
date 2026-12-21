@@ -186,7 +186,8 @@ public partial class SetupViewModel : ViewModelBase
         ConvertAhead = settings.ConvertAhead ?? ConvertAhead;
         Resume = settings.Resume ?? Resume;
         ShowQualityDetails = false; // Restoring the fields marks them custom; they stay folded until asked for
-        _ = LoadSourcesAsync(settings);
+        // Defer source loading until after the first render, so a large cache doesn't block it.
+        Dispatcher.UIThread.Post(() => _ = LoadSourcesAsync(settings), DispatcherPriority.Background);
     }
 
     /// <summary>The saved sources, in their order; an older version's single folder becomes one.</summary>
