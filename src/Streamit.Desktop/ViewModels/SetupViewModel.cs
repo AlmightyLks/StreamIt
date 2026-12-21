@@ -244,11 +244,22 @@ public partial class SetupViewModel : ViewModelBase
         if (!ConvertAhead || Videos.Count is 0)
             return;
 
+        // No valid quality (e.g. the "unchanged" preset) means no copies can match; clear them.
+        var choice = QualityChoice(out _);
+        if (choice is not { } quality)
+        {
+            _copies = new(StringComparer.Ordinal);
+            OnPropertyChanged(nameof(AllConverted));
+            OnPropertyChanged(nameof(ConversionPending));
+            return;
+        }
+
+        var qualitySuffix = QualitySuffix(quality.Size, quality.FrameRate, quality.BitrateKbps);
         var prepareFolder = PrepareFolder();
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var video in Videos)
         {
-            var output = PreparedPath(prepareFolder, video);
+            var output = PreparedPath(prepareFolder, video, qualitySuffix);
             if (File.Exists(output))
                 copies[video.Path] = output;
         }
@@ -550,6 +561,7 @@ public partial class SetupViewModel : ViewModelBase
         if (value.BitrateKbps is { } bitrate)
             BitrateText = bitrate.ToString();
         _applying = false;
+        QualityChanged();
     }
 
     /// <summary>Editing a field by hand leaves the named presets behind.</summary>
@@ -560,19 +572,48 @@ public partial class SetupViewModel : ViewModelBase
         Preset = QualityPreset.CustomPreset;
     }
 
+    /// <summary>
+    /// The quality changed, so converted copies made at the old quality no longer match. Re-scan
+    /// the disk for copies at the new quality; if there are none, going live is blocked until
+    /// the videos are converted again.
+    /// </summary>
+    private void QualityChanged()
+    {
+        if (_applying)
+            return;
+        RestoreCopies();
+    }
+
     partial void OnSelectedResolutionChanged(ResolutionOption value)
     {
         OnPropertyChanged(nameof(CustomResolution));
         MarkCustom();
+        QualityChanged();
     }
 
-    partial void OnWidthTextChanged(string value) => MarkCustom();
+    partial void OnWidthTextChanged(string value)
+    {
+        MarkCustom();
+        QualityChanged();
+    }
 
-    partial void OnHeightTextChanged(string value) => MarkCustom();
+    partial void OnHeightTextChanged(string value)
+    {
+        MarkCustom();
+        QualityChanged();
+    }
 
-    partial void OnFrameRateChanged(int value) => MarkCustom();
+    partial void OnFrameRateChanged(int value)
+    {
+        MarkCustom();
+        QualityChanged();
+    }
 
-    partial void OnBitrateTextChanged(string value) => MarkCustom();
+    partial void OnBitrateTextChanged(string value)
+    {
+        MarkCustom();
+        QualityChanged();
+    }
 
     /// <summary>How loud the stream is, from 0 to 100 %.</summary>
     [ObservableProperty]
@@ -1351,13 +1392,14 @@ public partial class SetupViewModel : ViewModelBase
 
         Directory.CreateDirectory(prepareFolder);
         var profile = new ConversionProfile(size, frameRate, bitrateKbps) { Encoder = Encoder };
+        var qualitySuffix = QualitySuffix(size, frameRate, bitrateKbps);
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
         var failed = 0;
 
         for (var i = 0; i < Videos.Count; i++)
         {
             var item = Videos[i];
-            var output = PreparedPath(prepareFolder, item);
+            var output = PreparedPath(prepareFolder, item, qualitySuffix);
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
             ConversionProgress = i * 100 / Videos.Count;
 
@@ -1395,20 +1437,25 @@ public partial class SetupViewModel : ViewModelBase
     /// <summary>Videos are converted into Streamit's data folder, where they survive restarts.</summary>
     private static string PrepareFolder() => DiskUsage.PreparedFolder;
 
+    /// <summary>A short folder name for the quality a conversion was made at, so changing the
+    /// resolution, frame rate or bitrate lands in a fresh folder rather than reusing stale copies.</summary>
+    private static string QualitySuffix(VideoSize size, int frameRate, int bitrateKbps) =>
+        $"{size.Width}x{size.Height}-{frameRate}fps-{bitrateKbps}k";
+
     /// <summary>
     /// Where one video's converted copy goes inside the prepare folder: each source in a folder of its
-    /// own, named after it and told apart by its path, keeping its videos' places in it. Videos dropped
-    /// in on their own are converted under their own name.
+    /// own, named after it and told apart by its path, with a subfolder for the quality converted at,
+    /// keeping its videos' places in it. Videos dropped in on their own are converted under their own name.
     /// </summary>
-    private static string PreparedPath(string prepareFolder, VideoItemViewModel video)
+    private static string PreparedPath(string prepareFolder, VideoItemViewModel video, string qualitySuffix)
     {
         if (video.Source is not { Folder: { } folder } source)
-            return Path.ChangeExtension(Path.Combine(prepareFolder, Path.GetFileName(video.Path)), ".mp4");
+            return Path.ChangeExtension(Path.Combine(prepareFolder, qualitySuffix, Path.GetFileName(video.Path)), ".mp4");
 
         // A YouTube title can hold characters a folder name can't.
         var name = string.Concat(source.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder)))[..8].ToLowerInvariant();
-        return VideoConvert.GetPreparedPath(folder, Path.Combine(prepareFolder, $"{name}-{id}"), video.Path);
+        return VideoConvert.GetPreparedPath(folder, Path.Combine(prepareFolder, $"{name}-{id}", qualitySuffix), video.Path);
     }
 
     private async Task LoadKeyAsync()
