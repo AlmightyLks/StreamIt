@@ -112,12 +112,18 @@ public partial class MainViewModel : ViewModelBase
         };
 
         // The live queue follows the sources: new videos join it, and excluding works from either page.
-        // A stream of converted copies doesn't take new originals, which would need converting first.
+        // A stream of converted copies takes the copies once they are converted in the background.
         Setup.VideosFound += (_, videos) =>
         {
             if (IsLive && !_streamingCopies)
                 foreach (var video in videos)
                     Live.Add(video);
+        };
+        Setup.VideosConverted += (_, copies) =>
+        {
+            if (IsLive && _streamingCopies)
+                foreach (var (_, copy) in copies)
+                    Live.Add(copy);
         };
         Setup.VideoExcluded += (_, video) => Live.RemoveFromQueue(video);
         Live.ExcludeRequested += (_, video) => Setup.ExcludeVideo(video);

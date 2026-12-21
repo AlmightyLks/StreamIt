@@ -73,6 +73,7 @@ public partial class SetupViewModel : ViewModelBase
     private Dictionary<string, string> _copies = new(StringComparer.Ordinal);
     private CancellationTokenSource? _savingKey;
     private CancellationTokenSource? _converting;
+    private readonly SemaphoreSlim _convertLock = new(1, 1);
     private bool _applying;
 
     public SetupViewModel(Keychain keychain, AppSettings? settings = null)
@@ -1221,6 +1222,9 @@ public partial class SetupViewModel : ViewModelBase
     /// <summary>New videos turned up in a ticked source; the live queue takes them too.</summary>
     public event EventHandler<IReadOnlyList<string>>? VideosFound;
 
+    /// <summary>New videos were converted ahead of time automatically; the live queue takes the copies.</summary>
+    public event EventHandler<IReadOnlyList<(string Original, string Copy)>>? VideosConverted;
+
     /// <summary>A video was excluded; the live queue drops it too.</summary>
     public event EventHandler<string>? VideoExcluded;
 
@@ -1431,11 +1435,22 @@ public partial class SetupViewModel : ViewModelBase
 
             var queued = Videos.Where(video => video.Source == source).Select(video => video.Path).ToHashSet(StringComparer.Ordinal);
             var added = source.Videos.Where(video => !queued.Contains(video) && !source.Source.Excluded.Contains(video)).ToList();
+            var addedItems = new List<VideoItemViewModel>();
             foreach (var video in added)
-                Add(new VideoItemViewModel(video, source));
+            {
+                var item = new VideoItemViewModel(video, source);
+                Add(item);
+                addedItems.Add(item);
+            }
 
             if (added.Count > 0)
+            {
                 VideosFound?.Invoke(this, added);
+                // Processing ahead, new arrivals are converted in the background so they are ready
+                // without a manual run; the live queue takes the copies when they are done.
+                if (ConvertAhead)
+                    _ = AutoConvertNewVideosAsync(addedItems);
+            }
         });
 
         ShowExcluded();
@@ -1745,6 +1760,8 @@ public partial class SetupViewModel : ViewModelBase
         var converting = new CancellationTokenSource();
         _converting = converting;
 
+        // Waits for any background conversion of new arrivals to finish, so two never run at once.
+        await _convertLock.WaitAsync();
         try
         {
             await ConvertAheadAsync(quality.BitrateKbps, quality.Size, quality.FrameRate, converting.Token);
@@ -1754,6 +1771,7 @@ public partial class SetupViewModel : ViewModelBase
         }
         finally
         {
+            _convertLock.Release();
             IsBusy = false;
             ConversionProgress = -1;
             _converting = null;
@@ -1826,6 +1844,66 @@ public partial class SetupViewModel : ViewModelBase
         OnPropertyChanged(nameof(ConversionPending));
         if (failed > 0)
             Status = $"{failed} of {Videos.Count} videos could not be processed; the stream leaves them out.";
+    }
+
+    /// <summary>
+    /// Converts newly arrived videos ahead of time, when processing ahead is on, so they are ready
+    /// without a manual run. Runs in the background; a conversion already going picks them up
+    /// instead, since it works through the whole playlist.
+    /// </summary>
+    private async Task AutoConvertNewVideosAsync(List<VideoItemViewModel> items)
+    {
+        if (!ConvertAhead || HasStreamedVideos)
+            return;
+
+        // Non-blocking: a conversion already running (manual or automatic) covers these videos too.
+        if (!await _convertLock.WaitAsync(0))
+            return;
+
+        try
+        {
+            var choice = QualityChoice(out _);
+            if (choice is not { } quality)
+                return;
+
+            var prepareFolder = PrepareFolder();
+            var qualitySuffix = QualitySuffix(quality.Size, quality.FrameRate, quality.BitrateKbps);
+            var profile = new ConversionProfile(quality.Size, quality.FrameRate, quality.BitrateKbps) { Encoder = Encoder };
+            var converted = new List<(string Original, string Copy)>();
+
+            foreach (var item in items)
+            {
+                // A manual run may have converted this one while we waited for the lock.
+                if (_copies.ContainsKey(item.Path))
+                    continue;
+
+                var output = PreparedPath(prepareFolder, item, qualitySuffix);
+                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                try
+                {
+                    item.State = VideoItemViewModel.PlayState.Converting;
+                    await VideoConvert.ConvertAsync(item.Path, output, profile, CancellationToken.None);
+                    item.State = VideoItemViewModel.PlayState.Ready;
+                    _copies[item.Path] = output;
+                    converted.Add((item.Path, output));
+                }
+                catch (InvalidOperationException)
+                {
+                    item.State = VideoItemViewModel.PlayState.Failed;
+                }
+            }
+
+            if (converted.Count > 0)
+            {
+                OnPropertyChanged(nameof(AllConverted));
+                OnPropertyChanged(nameof(ConversionPending));
+                VideosConverted?.Invoke(this, converted);
+            }
+        }
+        finally
+        {
+            _convertLock.Release();
+        }
     }
 
     /// <summary>Videos are converted into Streamit's data folder, where they survive restarts.</summary>
