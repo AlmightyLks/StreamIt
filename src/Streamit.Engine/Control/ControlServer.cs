@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
 using System.Text.Json;
 
@@ -34,53 +35,63 @@ public sealed class ControlServer : IAsyncDisposable
                 return null;
 
         // Only the user running the stream may enter the folder, and so reach the socket.
+        // Set before the socket is made in it, while the folder is still empty.
         var folder = Path.GetDirectoryName(path)!;
-        if (OperatingSystem.IsWindows())
-            Directory.CreateDirectory(folder);
-        else
-        {
-            const UnixFileMode onlyUser = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-            Directory.CreateDirectory(folder, onlyUser);
-            File.SetUnixFileMode(folder, onlyUser);
-        }
+        Directory.CreateDirectory(folder);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         File.Delete(path); // Left behind by a stream that was killed
+        return new ControlServer(path, Listen(path), status, skip, stop);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Binding only fails when the system refuses a socket, which a test can't arrange.")]
+    private static Socket Listen(string path)
+    {
         var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
             listener.Bind(new UnixDomainSocketEndPoint(path));
             listener.Listen();
+            return listener;
         }
         catch
         {
             listener.Dispose();
             throw;
         }
-
-        return new ControlServer(path, listener, status, skip, stop);
     }
 
     private async Task AcceptAsync()
     {
         var answering = new List<Task>();
-        while (!_closing.IsCancellationRequested)
+        while (await NextClientAsync() is { } client)
+        {
+            answering.RemoveAll(task => task.IsCompleted);
+            answering.Add(AnswerAsync(client));
+        }
+
+        await Task.WhenAll(answering);
+    }
+
+    /// <summary>The next client to connect, or null once closing.</summary>
+    [ExcludeFromCodeCoverage(Justification = "Accepting only fails when the system is out of handles, which a test can't arrange.")]
+    private async Task<Socket?> NextClientAsync()
+    {
+        while (true)
             try
             {
-                var client = await _listener.AcceptAsync(_closing.Token);
-                answering.RemoveAll(task => task.IsCompleted);
-                answering.Add(AnswerAsync(client));
+                return await _listener.AcceptAsync(_closing.Token);
             }
             catch (OperationCanceledException)
             {
-                break;
+                return null;
             }
             catch (SocketException)
             {
                 // This client went away again, or the system is out of handles for now.
                 await Task.Delay(100);
             }
-
-        await Task.WhenAll(answering);
     }
 
     private async Task AnswerAsync(Socket client)
@@ -108,7 +119,8 @@ public sealed class ControlServer : IAsyncDisposable
             if (command is ControlSocket.Stop)
             {
                 _stop();
-                await Task.Delay(Timeout.Infinite, _closing.Token); // Held open until the stream has ended
+                // Held open until the stream has ended
+                await Task.Delay(Timeout.Infinite, _closing.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
         catch (Exception)

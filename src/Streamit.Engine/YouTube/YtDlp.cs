@@ -35,9 +35,8 @@ public sealed class YtDlp(string executable = "yt-dlp")
 
         var names = OperatingSystem.IsWindows() ? ["yt-dlp.exe"] : new[] { "yt-dlp", "yt-dlp_linux", "yt-dlp_macos" };
         var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        return folders.SelectMany(folder => names.Select(name => Path.Combine(folder, name))).FirstOrDefault(File.Exists) is { } found
-            ? new YtDlp(found)
-            : null;
+        var found = folders.SelectMany(folder => names.Select(name => Path.Combine(folder, name))).FirstOrDefault(File.Exists);
+        return found is null ? null : new YtDlp(found);
     }
 
     /// <summary>

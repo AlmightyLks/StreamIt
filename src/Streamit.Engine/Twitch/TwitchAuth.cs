@@ -102,53 +102,60 @@ public sealed class TwitchAuth(TwitchClient client, ITwitchSignInStore store, Ti
     private async Task<TwitchSignIn?> RenewAsync(TwitchSignIn used, CancellationToken ct)
     {
         await _renewing.WaitAsync(ct);
+        TwitchSignIn? result;
         try
         {
-            await using var locked = await store.LockAsync(ct);
-
-            // The refresh token works once: whoever renewed first holds the only good one now.
-            var stored = await store.LoadAsync(ct);
-            if (stored is null)
-            {
-                Set(null);
-                return null;
-            }
-            if (stored.RefreshToken != used.RefreshToken)
-            {
-                Set(stored);
-                return stored;
-            }
-
-            // Once asked, Twitch uses up the old refresh token, so the new one is waited for and kept
-            // even when the caller has moved on: dropping it would sign the user out at the next renewal.
-            using var finish = new CancellationTokenSource(RenewalTimeout);
-            TwitchTokens tokens;
-            try
-            {
-                tokens = await client.RefreshAsync(used.RefreshToken, finish.Token);
-            }
-            catch (TwitchException e) when (e.Failure is TwitchFailure.SignInInvalid)
-            {
-                await store.DeleteAsync(finish.Token);
-                Set(null);
-                return null;
-            }
-
-            // Kept before it's used, so a crash right after can't lose the only good refresh token.
-            var renewed = used with
-            {
-                AccessToken = tokens.AccessToken,
-                RefreshToken = tokens.RefreshToken,
-                ExpiresAt = _time.GetUtcNow() + tokens.ExpiresIn,
-            };
-            await store.SaveAsync(renewed, finish.Token);
-            Set(renewed);
-            return renewed;
+            result = await RenewLockedAsync(used, ct);
         }
         finally
         {
             _renewing.Release();
         }
+        return result;
+    }
+
+    private async Task<TwitchSignIn?> RenewLockedAsync(TwitchSignIn used, CancellationToken ct)
+    {
+        await using var locked = await store.LockAsync(ct);
+
+        // The refresh token works once: whoever renewed first holds the only good one now.
+        var stored = await store.LoadAsync(ct);
+        if (stored is null)
+        {
+            Set(null);
+            return null;
+        }
+        if (stored.RefreshToken != used.RefreshToken)
+        {
+            Set(stored);
+            return stored;
+        }
+
+        // Once asked, Twitch uses up the old refresh token, so the new one is waited for and kept
+        // even when the caller has moved on: dropping it would sign the user out at the next renewal.
+        using var finish = new CancellationTokenSource(RenewalTimeout);
+        TwitchTokens tokens;
+        try
+        {
+            tokens = await client.RefreshAsync(used.RefreshToken, finish.Token);
+        }
+        catch (TwitchException e) when (e.Failure is TwitchFailure.SignInInvalid)
+        {
+            await store.DeleteAsync(finish.Token);
+            Set(null);
+            return null;
+        }
+
+        // Kept before it's used, so a crash right after can't lose the only good refresh token.
+        var renewed = used with
+        {
+            AccessToken = tokens.AccessToken,
+            RefreshToken = tokens.RefreshToken,
+            ExpiresAt = _time.GetUtcNow() + tokens.ExpiresIn,
+        };
+        await store.SaveAsync(renewed, finish.Token);
+        Set(renewed);
+        return renewed;
     }
 
     private async Task<TwitchSignIn> SignInWithAsync(TwitchTokens tokens, CancellationToken ct)

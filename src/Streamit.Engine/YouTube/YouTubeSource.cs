@@ -8,11 +8,14 @@ namespace Streamit.Engine.YouTube;
 /// before each plays. Each pass reads the link again once it is a while old, so new videos join.
 /// </summary>
 /// <param name="tabs">For a channel, which of its tabs to play.</param>
-public sealed class YouTubeSource(YtDlp ytDlp, string url, YouTubeTabs tabs = YouTubeTabs.Videos) : LivestreamSource, IDisposable
+/// <param name="time">The clock it reads the link again by; the system's unless a test sets one.</param>
+public sealed class YouTubeSource(YtDlp ytDlp, string url, YouTubeTabs tabs = YouTubeTabs.Videos, TimeProvider? time = null)
+    : LivestreamSource, IDisposable
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly CancellationTokenSource _stopping = new();
     private Task? _watching;
-    private DateTime _listedAt;
+    private DateTimeOffset _listedAt;
 
     public string Url { get; } = url;
 
@@ -33,7 +36,7 @@ public sealed class YouTubeSource(YtDlp ytDlp, string url, YouTubeTabs tabs = Yo
     {
         var listing = await ytDlp.ListAsync(Url, Tabs, cancellationToken);
         Listing = listing;
-        _listedAt = DateTime.UtcNow;
+        _listedAt = _time.GetUtcNow();
         return listing;
     }
 
@@ -48,7 +51,7 @@ public sealed class YouTubeSource(YtDlp ytDlp, string url, YouTubeTabs tabs = Yo
         {
             try
             {
-                await Task.Delay(YouTubeDownloader.RefreshEvery, _stopping.Token);
+                await Task.Delay(YouTubeDownloader.RefreshEvery, _time, _stopping.Token);
                 if (!AutoUpdate)
                     continue;
 
@@ -71,7 +74,7 @@ public sealed class YouTubeSource(YtDlp ytDlp, string url, YouTubeTabs tabs = Yo
     protected override async Task<string?> NextAsync(string? previous, CancellationToken cancellationToken)
     {
         // A new pass reads the link again once the last reading is old, unless it is being watched.
-        if (Listing is null || (previous is null && AutoUpdate && _watching is null && DateTime.UtcNow - _listedAt > YouTubeDownloader.RefreshEvery))
+        if (Listing is null || (previous is null && AutoUpdate && _watching is null && _time.GetUtcNow() - _listedAt > YouTubeDownloader.RefreshEvery))
         {
             try
             {

@@ -321,32 +321,39 @@ public class Livestream
     /// <summary>
     /// Lists each packet's stream, decode time and length, and each stream's kind, as ffprobe's compact output.
     /// </summary>
-    private static async Task<string> ProbePacketsAsync(string video, string[] range, CancellationToken ct)
+    private static async Task<string> ProbePacketsAsync(string video, string[] range, CancellationToken ct) =>
+        await ProbeWithRetryAsync(async () =>
+        {
+            var result = await Cli.Wrap("ffprobe")
+                .WithArguments([
+                    "-v", "error",                              // Only log errors
+                    .. range,                                   // Which part of the file to read; all of it when empty
+                    "-show_entries",
+                    "packet=stream_index,dts_time,duration_time:stream=index,codec_type", // Each packet's stream, decode time and length; each stream's kind
+                    "-of", "compact",                           // One line per packet or stream, as key=value pairs
+                    video,                                      // File to inspect
+                ])
+                .WithValidation(CommandResultValidation.None)
+                .ExecuteBufferedAsync(ct);
+            return (result.ExitCode, result.StandardOutput);
+        });
+
+    /// <summary>
+    /// Runs <paramref name="probe"/> until its output is complete or it has been tried three times.
+    /// Now and then, seen on Windows, ffprobe stops before it has listed everything. Taken as it is,
+    /// that would end the video too early and put the next one on top of it, so it is asked again.
+    /// </summary>
+    internal static async Task<string> ProbeWithRetryAsync(Func<Task<(int ExitCode, string StandardOutput)>> probe)
     {
-        // Now and then, seen on Windows, ffprobe stops before it has listed everything. Taken as it is,
-        // that would end the video too early and put the next one on top of it, so it is asked again.
         const int attempts = 3;
         for (var attempt = 1; ; attempt++)
         {
-            var result = await ProbeAsync();
+            var (exitCode, output) = await probe();
 
             // The streams come last, so with them there the packets are all there too.
-            var output = result.StandardOutput;
-            if (attempt == attempts || result.ExitCode is 0 && output.Contains("packet|") && output.Contains("stream|"))
+            if (attempt == attempts || exitCode is 0 && output.Contains("packet|") && output.Contains("stream|"))
                 return output;
         }
-
-        async Task<BufferedCommandResult> ProbeAsync() => await Cli.Wrap("ffprobe")
-            .WithArguments([
-                "-v", "error",                                  // Only log errors
-                .. range,                                       // Which part of the file to read; all of it when empty
-                "-show_entries",
-                "packet=stream_index,dts_time,duration_time:stream=index,codec_type", // Each packet's stream, decode time and length; each stream's kind
-                "-of", "compact",                               // One line per packet or stream, as key=value pairs
-                video,                                          // File to inspect
-            ])
-            .WithValidation(CommandResultValidation.None)
-            .ExecuteBufferedAsync(ct);
     }
 
     /// <summary>Longest stretch between keyframes the platforms take on a stream sent unchanged.</summary>
@@ -507,7 +514,10 @@ public class Livestream
     }
 
     /// <summary>What the stream is doing right now.</summary>
-    public StreamState State => !running ? StreamState.Stopped : currentSession?.State switch
+    public StreamState State => StateOf(running, restarting, currentSession?.State);
+
+    /// <summary>What a stream is doing, from whether it runs, is starting over, and what its session says.</summary>
+    internal static StreamState StateOf(bool running, bool restarting, StreamState? session) => !running ? StreamState.Stopped : session switch
     {
         null when !restarting => StreamState.Connecting,
         null => StreamState.Reconnecting,
