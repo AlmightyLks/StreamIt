@@ -147,6 +147,20 @@ public sealed class ObservabilityTests : IDisposable
     }
 
     [TestMethod]
+    public void MeasureCpuAndRam_DropsProcessesThatAreNoLongerAskedAbout()
+    {
+        var last = new Dictionary<int, (TimeSpan Used, long At)>();
+
+        // First call tracks the current process.
+        Livestream.MeasureCpuAndRam([Environment.ProcessId], last);
+        last.ContainsKey(Environment.ProcessId).ShouldBeTrue();
+
+        // Second call asks about a different (nonexistent) process; the first is dropped.
+        Livestream.MeasureCpuAndRam([int.MaxValue], last);
+        last.ShouldBeEmpty();
+    }
+
+    [TestMethod]
     public async Task GetStatistics_WhileStreaming_ReportsWhatIsGoingOut()
     {
         var livestream = new Livestream
