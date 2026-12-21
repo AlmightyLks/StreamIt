@@ -200,23 +200,5 @@ public sealed class TwitchClientTests
         e.Message.ShouldBe("Twitch answered with something Streamit can't read.");
     }
 
-    [TestMethod]
-    public void ClientId_FromTheEnvironment_WinsOverTheBuiltInOne()
-    {
-        var before = Environment.GetEnvironmentVariable(TwitchClientId.EnvironmentVariable);
-        try
-        {
-            Environment.SetEnvironmentVariable(TwitchClientId.EnvironmentVariable, " dev-client ");
-            TwitchClientId.Current.ShouldBe("dev-client");
-
-            Environment.SetEnvironmentVariable(TwitchClientId.EnvironmentVariable, null);
-            TwitchClientId.Current.ShouldBe(TwitchClientId.BuiltIn is { Length: > 0 } builtIn ? builtIn : null);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(TwitchClientId.EnvironmentVariable, before);
-        }
-    }
-
     private static readonly DeviceCode Code = new("dev", "ABCD1234", new Uri("https://www.twitch.tv/activate"), TimeSpan.FromMinutes(30), TimeSpan.FromSeconds(5));
 }

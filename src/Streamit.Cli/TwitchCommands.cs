@@ -16,14 +16,8 @@ internal static class TwitchCommands
         var login = new Command("login", "Sign in to Twitch with a code, so run can set the title and category for each video");
         login.SetAction(async (_, cancellationToken) =>
         {
-            if (TwitchClientId.Current is not { } clientId)
-            {
-                Console.Error.WriteLine($"{TwitchClientId.Missing} Give one in {TwitchClientId.EnvironmentVariable}.");
-                return 1;
-            }
-
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            var auth = new TwitchAuth(new TwitchClient(http, clientId), SignInFile);
+            var auth = new TwitchAuth(new TwitchClient(http, TwitchClientId.BuiltIn), SignInFile);
             try
             {
                 var signIn = await auth.SignInAsync(
@@ -78,20 +72,14 @@ internal sealed class TwitchFollower : IAsyncDisposable
     public TwitchUpdate Last => _updater.Last with { Problem = _updater.Last.Problem ?? _problem };
 
     /// <summary>
-    /// Starts following, or says why it can't and returns null.
+    /// Starts following.
     /// </summary>
     /// <param name="sources">The stream's folders and YouTube links; any other category key is a single video.</param>
-    public static TwitchFollower? Start(TwitchConfig config, IReadOnlyCollection<string> sources,
+    public static TwitchFollower Start(TwitchConfig config, IReadOnlyCollection<string> sources,
         Func<string, bool, CancellationToken, Task<VideoInfo>> describe, Action<LogEntry> log)
     {
-        if (TwitchClientId.Current is not { } clientId)
-        {
-            log(new LogEntry(LogSeverity.Warning, "Twitch: {Problem} The title and category stay as they are.", TwitchClientId.Missing));
-            return null;
-        }
-
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        var client = new TwitchClient(http, clientId);
+        var client = new TwitchClient(http, TwitchClientId.BuiltIn);
         var auth = new TwitchAuth(client, TwitchCommands.SignInFile);
 
         // The title can be set at once; the categories join once Twitch has found them.

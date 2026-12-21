@@ -284,8 +284,7 @@
                         <StackPanel Spacing="10" IsVisible="{Binding $parent[UserControl].((vm:SetupViewModel)DataContext).ShowsTwitch}"
                                     DataContext="{Binding Twitch}" x:DataType="vm:TwitchViewModel">
                             <TextBlock Classes="label" Text="Twitch channel" />
-                            <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding NoClientId}" IsVisible="{Binding !HasClientId}" />
-                            <StackPanel Spacing="10" IsVisible="{Binding HasClientId}">
+                            <StackPanel Spacing="10">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                                     <TextBlock Text="{Binding SignedInText}" VerticalAlignment="Center" />
                                     <Button Grid.Column="1" Classes="accent compact" Content="Sign in…" Click="SignInToTwitch"

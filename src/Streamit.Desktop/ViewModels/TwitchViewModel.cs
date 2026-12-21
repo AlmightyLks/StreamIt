@@ -16,24 +16,17 @@ public partial class TwitchViewModel : ViewModelBase
 
     public TwitchViewModel(Keychain keychain)
     {
-        if (TwitchClientId.Current is not { } clientId)
-            return;
-
-        Client = new TwitchClient(_http, clientId);
+        Client = new TwitchClient(_http, TwitchClientId.BuiltIn);
         Auth = new TwitchAuth(Client, new TwitchKeychainStore(keychain));
         Auth.SignedInChanged += () => Dispatcher.UIThread.Post(ShowSignIn);
         _ = LoadSignInAsync();
     }
 
-    /// <summary>Talks to Twitch; null when there is no client ID, so Twitch can't be used.</summary>
-    public TwitchClient? Client { get; }
+    /// <summary>Talks to Twitch.</summary>
+    public TwitchClient Client { get; }
 
-    /// <summary>The sign-in; null when there is no client ID.</summary>
-    public TwitchAuth? Auth { get; }
-
-    public bool HasClientId => Auth is not null;
-
-    public string NoClientId => $"{TwitchClientId.Missing} The title and category can't follow the videos.";
+    /// <summary>The sign-in.</summary>
+    public TwitchAuth Auth { get; }
 
     /// <summary>Who is signed in, or null.</summary>
     [ObservableProperty]
@@ -73,7 +66,7 @@ public partial class TwitchViewModel : ViewModelBase
     public bool IsUsed => ChangeTitle || ChangeCategory;
 
     /// <summary>Why the options won't take effect, shown beside them; going live works either way.</summary>
-    public string? Problem => IsUsed && !IsSignedIn && HasClientId
+    public string? Problem => IsUsed && !IsSignedIn
         ? "Sign in to Twitch for these to take effect. Going live works without it."
         : null;
 
@@ -93,12 +86,12 @@ public partial class TwitchViewModel : ViewModelBase
     /// <exception cref="TwitchException">The code expired, or Twitch couldn't be reached.</exception>
     public async Task SignInAsync(Action<DeviceCode> show, CancellationToken ct)
     {
-        await Auth!.SignInAsync(show, ct);
+        await Auth.SignInAsync(show, ct);
         if (Fallback is null)
         {
             try
             {
-                Fallback = await Auth.CallAsync(signIn => Client!.FindCategoryAsync(signIn.AccessToken, TwitchConfig.AlwaysOn, ct), ct);
+                Fallback = await Auth.CallAsync(signIn => Client.FindCategoryAsync(signIn.AccessToken, TwitchConfig.AlwaysOn, ct), ct);
             }
             catch (TwitchException)
             {
@@ -108,18 +101,12 @@ public partial class TwitchViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task SignOutAsync()
-    {
-        if (Auth is not null)
-            await Auth.SignOutAsync(CancellationToken.None);
-    }
+    private async Task SignOutAsync() => await Auth.SignOutAsync(CancellationToken.None);
 
     /// <summary>Categories whose names are like the query, best first.</summary>
     /// <exception cref="TwitchException">Signed out, or Twitch couldn't be reached.</exception>
     public Task<IReadOnlyList<TwitchCategory>> SearchAsync(string query, CancellationToken ct) =>
-        Auth is null
-            ? Task.FromResult<IReadOnlyList<TwitchCategory>>([])
-            : Auth.CallAsync(signIn => Client!.SearchCategoriesAsync(signIn.AccessToken, query, 10, ct), ct);
+        Auth.CallAsync(signIn => Client.SearchCategoriesAsync(signIn.AccessToken, query, 10, ct), ct);
 
     /// <summary>What the channel updater works from, with each source's category.</summary>
     public TwitchSettings Settings(IEnumerable<SourceViewModel> sources) => new(
@@ -157,7 +144,7 @@ public partial class TwitchViewModel : ViewModelBase
     {
         try
         {
-            await Auth!.GetAsync(CancellationToken.None);
+            await Auth.GetAsync(CancellationToken.None);
         }
         catch (TwitchException)
         {
@@ -166,5 +153,5 @@ public partial class TwitchViewModel : ViewModelBase
         ShowSignIn();
     }
 
-    private void ShowSignIn() => SignedInAs = Auth?.Current?.DisplayName;
+    private void ShowSignIn() => SignedInAs = Auth.Current?.DisplayName;
 }
