@@ -13,8 +13,8 @@
                    Text="Export the current configuration as a JSON file. The stream key and Twitch sign-in token are left out unless you include them." />
         <StackPanel Spacing="6">
             <CheckBox x:Name="SecretsBox" Content="Include stream key and Twitch sign-in token" />
-            <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
-                       Text="Anyone with the file could stream to your channels. Leave this off to share the file safely."
+            <TextBlock Classes="bad" FontSize="12" TextWrapping="Wrap" LineHeight="18"
+                       Text="Warning: these secrets must never be shared or left on disk. Anyone with them can log into your Twitch account and hijack your stream. Use them only to swiftly move the configuration to another machine, such as a server running the CLI, then delete the file."
                        IsVisible="{Binding #SecretsBox.IsChecked}" />
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
