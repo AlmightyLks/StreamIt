@@ -83,4 +83,49 @@ public sealed class DurationTests
 
         (await Livestream.GetDurationAsync(path, TestContext.CancellationToken)).ShouldBeNull();
     }
+
+    [TestMethod]
+    public async Task ProbeWithRetryAsync_IncompleteAtFirst_TriesAgain()
+    {
+        var calls = 0;
+        var output = await Livestream.ProbeWithRetryAsync(() =>
+        {
+            calls++;
+            // The first two probes come back without the stream list; the third is complete.
+            return Task.FromResult(calls < 3
+                ? (0, "packet|stream_index=0|dts_time=0.000|duration_time=0.033")
+                : (0, "packet|stream_index=0|dts_time=0.000|duration_time=0.033\nstream|index=0|codec_type=video"));
+        });
+
+        calls.ShouldBe(3);
+        output.ShouldContain("stream|");
+    }
+
+    [TestMethod]
+    public async Task ProbeWithRetryAsync_CompleteAtOnce_DoesNotRetry()
+    {
+        var calls = 0;
+        var output = await Livestream.ProbeWithRetryAsync(() =>
+        {
+            calls++;
+            return Task.FromResult((0, "packet|stream_index=0|dts_time=0.000|duration_time=0.033\nstream|index=0|codec_type=video"));
+        });
+
+        calls.ShouldBe(1);
+        output.ShouldContain("stream|");
+    }
+
+    [TestMethod]
+    public async Task ProbeWithRetryAsync_NeverComplete_GivesUpAfterThree()
+    {
+        var calls = 0;
+        var output = await Livestream.ProbeWithRetryAsync(() =>
+        {
+            calls++;
+            return Task.FromResult((1, "error: file not found"));
+        });
+
+        calls.ShouldBe(3);
+        output.ShouldBe("error: file not found");
+    }
 }

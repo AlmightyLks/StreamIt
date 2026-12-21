@@ -26,6 +26,6 @@ public sealed class MemorySignInStore : ITwitchSignInStore
 
     private sealed class Unlocked : IAsyncDisposable
     {
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public async ValueTask DisposeAsync() => await Task.Yield(); // Unlocks later, as a file lock does
     }
 }

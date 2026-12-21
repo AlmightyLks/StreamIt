@@ -181,5 +181,42 @@ public sealed class TwitchClientTests
         (await Client.FindCategoryAsync(Token, "Elden", Ct)).ShouldBeNull();
     }
 
+    [TestMethod]
+    public async Task SetChannelAsync_RefusedWithoutAReason_GivesTheStatus()
+    {
+        _http.Answer(HttpStatusCode.BadRequest, "{}");
+
+        (await Should.ThrowAsync<TwitchException>(() => Client.SetChannelAsync(Token, "1", "A", null, Ct)))
+            .Message.ShouldBe("Twitch refused: Bad Request");
+    }
+
+    [TestMethod]
+    public async Task SearchCategoriesAsync_AnswerThatIsNotJson_IsUnreachable()
+    {
+        _http.Answer(HttpStatusCode.OK, "<html>maintenance</html>");
+
+        var e = await Should.ThrowAsync<TwitchException>(() => Client.SearchCategoriesAsync(Token, "fort", 5, Ct));
+        e.Failure.ShouldBe(TwitchFailure.Unreachable);
+        e.Message.ShouldBe("Twitch answered with something Streamit can't read.");
+    }
+
+    [TestMethod]
+    public void ClientId_FromTheEnvironment_WinsOverTheBuiltInOne()
+    {
+        var before = Environment.GetEnvironmentVariable(TwitchClientId.EnvironmentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(TwitchClientId.EnvironmentVariable, " dev-client ");
+            TwitchClientId.Current.ShouldBe("dev-client");
+
+            Environment.SetEnvironmentVariable(TwitchClientId.EnvironmentVariable, null);
+            TwitchClientId.Current.ShouldBe(TwitchClientId.BuiltIn is { Length: > 0 } builtIn ? builtIn : null);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(TwitchClientId.EnvironmentVariable, before);
+        }
+    }
+
     private static readonly DeviceCode Code = new("dev", "ABCD1234", new Uri("https://www.twitch.tv/activate"), TimeSpan.FromMinutes(30), TimeSpan.FromSeconds(5));
 }

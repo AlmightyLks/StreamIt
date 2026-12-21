@@ -48,6 +48,7 @@ public sealed class TwitchChannelUpdaterTests : IAsyncDisposable
         _askedForGame.Enqueue(withGame);
         return Task.FromResult(video switch
         {
+            "broken" => throw new IOException("The disk went away."),
             "gta" => new VideoInfo("gta", "Heist", "https://www.youtube.com/@x", "x", YouTubeGame: withGame ? "Grand Theft Auto V" : null),
             _ => new VideoInfo(video, Path.GetFileNameWithoutExtension(video), Path.GetDirectoryName(video), "folder"),
         });
@@ -120,6 +121,33 @@ public sealed class TwitchChannelUpdaterTests : IAsyncDisposable
         await WaitForRequestsAsync(2);
         Patches.ShouldBe(["""{"title":"Heist | 24/7","game_id":"4"}"""]);
         _updater.Last.Category.ShouldBe(Gta);
+    }
+
+    [TestMethod]
+    public async Task OnAir_SameYouTubeGameAgain_IsNotLookedUpTwice()
+    {
+        _http.Answer(HttpStatusCode.OK, """{"data":[{"id":"4","name":"Grand Theft Auto V"}],"pagination":{}}""")
+             .Answer(HttpStatusCode.NoContent).Answer(HttpStatusCode.NoContent).Answer(HttpStatusCode.NoContent);
+
+        _updater.OnAir("gta");
+        await WaitForRequestsAsync(2);
+        _updater.OnAir("/elden/boss.mp4");
+        await WaitForRequestsAsync(3);
+        _updater.OnAir("gta");
+
+        await WaitForRequestsAsync(4);
+        Patches[^1].ShouldBe("""{"title":"Heist | 24/7","game_id":"4"}""");
+    }
+
+    [TestMethod]
+    public async Task OnAir_VideoThatCannotBeDescribed_IsAProblem()
+    {
+        _updater.OnAir("broken");
+
+        for (var i = 0; i < 200 && _updater.Last.Problem is null; i++)
+            await Task.Delay(10, TestContext.CancellationToken);
+        _updater.Last.Problem.ShouldBe("Twitch: The disk went away.");
+        _http.Requests.ShouldBeEmpty();
     }
 
     [TestMethod]

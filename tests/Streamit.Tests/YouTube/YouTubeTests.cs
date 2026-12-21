@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Streamit.Engine;
 using Streamit.Engine.YouTube;
@@ -43,7 +44,7 @@ public sealed class YouTubeTests
               {"id": "livenowxxxx", "live_status": "is_live"}, {"id": "stream1xxxx", "live_status": "was_live"}
             ]}
             """);
-        var ytDlp = FakeYtDlpScript(folder, $"""
+        var ytDlp = FakeYtDlp.Script(folder, $"""
             case "$*" in
               */videos) cat '{folder.PathTo("videos.json")}' ;;
               */streams) cat '{folder.PathTo("streams.json")}' ;;
@@ -65,7 +66,7 @@ public sealed class YouTubeTests
     public async Task ListAsync_ReadsAChannelOldestFirst_LeavingOutLiveStreams()
     {
         using var folder = new TempFolder();
-        var ytDlp = FakeYtDlp(folder, """
+        var ytDlp = FakeYtDlp.Printing(folder, """
             {"_type": "playlist", "title": "NASA - Videos", "channel": "NASA", "entries": [
               {"id": "new00000000", "title": "Newest", "duration": 60, "timestamp": 1700000000},
               {"id": "live0000000", "title": "Live now", "live_status": "is_live"},
@@ -86,7 +87,7 @@ public sealed class YouTubeTests
     public async Task ListAsync_KeepsAPlaylistsOrder()
     {
         using var folder = new TempFolder();
-        var ytDlp = FakeYtDlp(folder, """
+        var ytDlp = FakeYtDlp.Printing(folder, """
             {"_type": "playlist", "title": "Lofi mix", "channel": "Someone", "entries": [
               {"id": "first000000", "title": "First"}, {"id": "second00000", "title": "Second"}
             ]}
@@ -102,7 +103,7 @@ public sealed class YouTubeTests
     public async Task ListAsync_WhenYtDlpFails_SaysWhy()
     {
         using var folder = new TempFolder();
-        var ytDlp = FakeYtDlp(folder, "", error: "ERROR: [youtube] This channel does not exist.", exitCode: 1);
+        var ytDlp = FakeYtDlp.Printing(folder, "", error: "ERROR: [youtube] This channel does not exist.", exitCode: 1);
 
         var failure = await Should.ThrowAsync<InvalidOperationException>(() => ytDlp.ListAsync("https://www.youtube.com/@nobody"));
 
@@ -113,7 +114,7 @@ public sealed class YouTubeTests
     public async Task YouTubeSource_PlaysTheListingsLinksInOrder_AndSkipsExcludedOnes()
     {
         using var folder = new TempFolder();
-        var source = new YouTubeSource(FakeYtDlp(folder, """
+        var source = new YouTubeSource(FakeYtDlp.Printing(folder, """
             {"_type": "playlist", "title": "Mix", "entries": [{"id": "a0000000000"}, {"id": "b0000000000"}, {"id": "c0000000000"}]}
             """), "https://www.youtube.com/playlist?list=PL1");
         source.Exclude("https://www.youtube.com/watch?v=b0000000000");
@@ -146,7 +147,7 @@ public sealed class YouTubeTests
             }
         });
 
-        var links = await FakeYtDlp(folder, link).GetStreamUrlsAsync("https://www.youtube.com/watch?v=a0000000000");
+        var links = await FakeYtDlp.Printing(folder, link).GetStreamUrlsAsync("https://www.youtube.com/watch?v=a0000000000");
 
         links.ShouldBe([link]);
         asked.ShouldBe(3);
@@ -162,7 +163,7 @@ public sealed class YouTubeTests
         File.WriteAllText(folder.PathTo("list.json"), """
             {"title": "Mix", "entries": [{"id": "a0000000000"}, {"id": "b0000000000"}]}
             """);
-        var ytDlp = FakeYtDlpScript(folder, $"""
+        var ytDlp = FakeYtDlp.Script(folder, $"""
             case "$*" in
               *--flat-playlist*) echo read >> '{reads}'; cat '{folder.PathTo("list.json")}' ;;
               *) while [ "$1" != "--output" ]; do shift; done; echo video > "$(echo "$2" | sed 's/%(ext)s/mp4/')" ;;
@@ -271,26 +272,213 @@ public sealed class YouTubeTests
         merged.YouTube.ShouldBe(["https://www.youtube.com/@b"]);
     }
 
-    /// <summary>A stand-in for yt-dlp: a script that prints <paramref name="output"/> whatever it is asked.</summary>
-    private static YtDlp FakeYtDlp(TempFolder folder, string output, string error = "", int exitCode = 0)
+    [TestMethod]
+    public async Task YouTubeSource_GetVideosAsync_ReadsTheLinkTheFirstTime()
     {
-        File.WriteAllText(folder.PathTo("out.json"), output);
-        File.WriteAllText(folder.PathTo("err.txt"), error);
-        return FakeYtDlpScript(folder, $"cat '{folder.PathTo("out.json")}'\ncat '{folder.PathTo("err.txt")}' >&2\nexit {exitCode}");
+        using var folder = new TempFolder();
+        var source = new YouTubeSource(FakeYtDlp.Printing(folder, """{"title": "Mix", "entries": [{"id": "a0000000000"}]}"""), "https://www.youtube.com/playlist?list=PL1");
+
+        (await source.GetVideosAsync()).ShouldBe(["https://www.youtube.com/watch?v=a0000000000"]);
     }
 
-    /// <summary>A stand-in yt-dlp that runs <paramref name="body"/> as a shell script, with yt-dlp's arguments.</summary>
-    private static YtDlp FakeYtDlpScript(TempFolder folder, string body)
+    [TestMethod]
+    public async Task YouTubeSource_LinkUnreadableOnANewPass_KeepsPlayingWhatWasListed()
     {
-        if (OperatingSystem.IsWindows())
+        using var folder = new TempFolder();
+        var source = new YouTubeSource(FakeYtDlp.Printing(folder, "", error: "ERROR: offline", exitCode: 1), "https://www.youtube.com/playlist?list=PL1")
         {
-            Assert.Inconclusive("The stand-in yt-dlp is a shell script.");
-            return null!;
-        }
+            Listing = new YouTubeListing("u", "Mix", IsChannel: false, [new("a0000000000", "a", null, null)]),
+        };
 
-        var script = folder.PathTo("yt-dlp");
-        File.WriteAllText(script, $"#!/bin/sh\n{body}\n");
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return new YtDlp(script);
+        (await source.GetNextVideoAsync()).ShouldBe("https://www.youtube.com/watch?v=a0000000000");
     }
+
+    [TestMethod]
+    public async Task YouTubeSource_Watching_SaysWhenTheVideosChanged_AndRidesOutFailures()
+    {
+        using var folder = new TempFolder();
+        var reads = folder.PathTo("reads");
+        var list = folder.PathTo("list.json");
+        var fail = folder.PathTo("fail");
+        File.WriteAllText(reads, "");
+        File.WriteAllText(list, """{"title": "Mix", "entries": [{"id": "a0000000000"}]}""");
+        var time = new FakeTimeProvider();
+        var source = new YouTubeSource(FakeYtDlp.Script(folder, $"""
+            echo read >> '{reads}'
+            if [ -e '{fail}' ]; then echo "ERROR: offline" >&2; exit 1; fi
+            cat '{list}'
+            """), "https://www.youtube.com/playlist?list=PL1", time: time)
+        {
+            Listing = new YouTubeListing("u", "Mix", IsChannel: false, [new("a0000000000", "a", null, null)]),
+        };
+        var changed = 0;
+        source.Changed += () => Interlocked.Increment(ref changed);
+        int Reads() => File.ReadAllLines(reads).Length;
+
+        source.StartWatching();
+        await AdvanceUntilAsync(() => Reads() >= 1);
+        changed.ShouldBe(0);
+
+        File.WriteAllText(list, """{"title": "Mix", "entries": [{"id": "a0000000000"}, {"id": "b0000000000"}]}""");
+        await AdvanceUntilAsync(() => Volatile.Read(ref changed) == 1);
+
+        File.WriteAllText(fail, "");
+        var before = Reads();
+        await AdvanceUntilAsync(() => Reads() >= before + 2);
+        source.Listing!.Videos.Count.ShouldBe(2);
+
+        source.AutoUpdate = false;
+        await Task.Delay(100);
+        before = Reads();
+        for (var i = 0; i < 5; i++)
+        {
+            time.Advance(YouTubeDownloader.RefreshEvery);
+            await Task.Delay(20);
+        }
+        Reads().ShouldBe(before);
+
+        source.Dispose();
+        await Task.Delay(100);
+
+        async Task AdvanceUntilAsync(Func<bool> done)
+        {
+            for (var i = 0; i < 500 && !done(); i++)
+            {
+                time.Advance(YouTubeDownloader.RefreshEvery);
+                await Task.Delay(10);
+            }
+            done().ShouldBeTrue();
+        }
+    }
+
+    [TestMethod]
+    public async Task Downloader_LinkUnreadable_SaysWhy()
+    {
+        using var folder = new TempFolder();
+        var failed = new TaskCompletionSource<string>();
+        using var downloader = new YouTubeDownloader(FakeYtDlp.Printing(folder, "", error: "ERROR: This playlist does not exist.", exitCode: 1),
+            "https://www.youtube.com/playlist?list=PL1", folder.PathTo("videos"));
+        downloader.Failed += message => failed.TrySetResult(message);
+
+        downloader.Start();
+
+        (await failed.Task.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe("ERROR: This playlist does not exist.");
+    }
+
+    [TestMethod]
+    public async Task Downloader_VideoThatCannotBeDownloaded_IsPassedOver()
+    {
+        using var folder = new TempFolder();
+        var failed = new TaskCompletionSource<string>();
+        var videos = folder.PathTo("videos");
+        using var downloader = new YouTubeDownloader(DownloadingYtDlp(folder, refuse: "a0000000000"), "https://www.youtube.com/playlist?list=PL1", videos)
+        {
+            AutoUpdate = false,
+            Listing = new YouTubeListing("u", "Mix", IsChannel: false, [new("a0000000000", "Private", null, null), new("b0000000000", "b", null, null)]),
+        };
+        downloader.Failed += message => failed.TrySetResult(message);
+
+        downloader.Start();
+
+        (await failed.Task.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe("Private: ERROR: Private video");
+        await WaitForAsync(() => YouTubeDownloader.FindDownloaded(videos, "b0000000000") is not null);
+        await WaitForAsync(() => downloader.Missing == 0);
+    }
+
+    [TestMethod]
+    public async Task Downloader_ListingReplacedWhileDownloading_FollowsTheNewOne()
+    {
+        using var folder = new TempFolder();
+        var videos = folder.PathTo("videos");
+        using var downloader = new YouTubeDownloader(DownloadingYtDlp(folder), "https://www.youtube.com/playlist?list=PL1", videos)
+        {
+            AutoUpdate = false,
+            Listing = new YouTubeListing("u", "Mix", IsChannel: false, [new("a0000000000", "a", null, null), new("b0000000000", "b", null, null)]),
+        };
+        var downloaded = new TaskCompletionSource();
+        downloader.Downloaded += _ =>
+        {
+            downloader.Listing = new YouTubeListing("u", "Mix", IsChannel: false, []);
+            downloaded.TrySetResult();
+        };
+
+        downloader.Start();
+
+        await downloaded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.Delay(200);
+        YouTubeDownloader.FindDownloaded(videos, "b0000000000").ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void FileName_ShortensALongTitle()
+    {
+        var video = new YouTubeVideo("dQw4w9WgXcQ", new string('x', 119) + " and more", null, null);
+
+        YouTubeDownloader.FileName(new YouTubeListing("u", "t", IsChannel: false, [video]), 0, video)
+            .ShouldBe($"0001 {new string('x', 119)} [dQw4w9WgXcQ].mp4");
+    }
+
+    [TestMethod]
+    public async Task GetStreamUrlsAsync_NoLink_IsAnError()
+    {
+        using var folder = new TempFolder();
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => FakeYtDlp.Printing(folder, "\n").GetStreamUrlsAsync("https://www.youtube.com/watch?v=a0000000000")))
+            .Message.ShouldBe("yt-dlp gave no link for https://www.youtube.com/watch?v=a0000000000.");
+    }
+
+    [TestMethod]
+    public async Task GetStreamUrlsAsync_LinkThatDoesNotAnswer_IsHandedOutAsItIs()
+    {
+        using var folder = new TempFolder();
+        using var closed = new TcpListener(IPAddress.Loopback, 0);
+        closed.Start();
+        var link = $"http://127.0.0.1:{((IPEndPoint)closed.LocalEndpoint).Port}/video";
+        closed.Stop(); // Nothing listens there now, so the connection is refused
+
+        (await FakeYtDlp.Printing(folder, link).GetStreamUrlsAsync("https://www.youtube.com/watch?v=a0000000000")).ShouldBe([link]);
+    }
+
+    [TestMethod]
+    public async Task YtDlpThatIsNotThere_CannotBeStarted()
+    {
+        using var folder = new TempFolder();
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => new YtDlp(folder.PathTo("yt-dlp")).ListAsync("https://www.youtube.com/@NASA")))
+            .Message.ShouldStartWith($"yt-dlp could not be started from {folder.PathTo("yt-dlp")}");
+    }
+
+    [TestMethod]
+    public void Find_TakesTheGivenYtDlpOnlyWhenItIsThere()
+    {
+        using var folder = new TempFolder();
+        File.WriteAllText(folder.PathTo("yt-dlp"), "");
+
+        YtDlp.Find(folder.PathTo("yt-dlp")).ShouldNotBeNull().Executable.ShouldBe(folder.PathTo("yt-dlp"));
+        YtDlp.Find(folder.PathTo("missing")).ShouldBeNull();
+        Should.NotThrow(() => YtDlp.Find());
+    }
+
+    [TestMethod]
+    public void Video_ThumbnailIsYouTubesSmallPicture() =>
+        new YouTubeVideo("dQw4w9WgXcQ", "t", null, null).ThumbnailUrl.ShouldBe("https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg");
+
+    [TestMethod]
+    public void TotalLength_NoLengthKnown_IsZero() =>
+        new YouTubeListing("u", "t", false, [new("a0000000000", "a", null, null)]).TotalLength.ShouldBe(TimeSpan.Zero);
+
+    private static async Task WaitForAsync(Func<bool> done)
+    {
+        for (var i = 0; i < 500 && !done(); i++)
+            await Task.Delay(20);
+        done().ShouldBeTrue();
+    }
+
+    /// <summary>A stand-in yt-dlp that downloads a tiny file for each video, refusing the one with id <paramref name="refuse"/>.</summary>
+    private static YtDlp DownloadingYtDlp(TempFolder folder, string refuse = "none") => FakeYtDlp.Script(folder, $"""
+        case "$*" in
+          *{refuse}*) echo "ERROR: Private video" >&2; exit 1 ;;
+          *) while [ "$1" != "--output" ]; do shift; done; echo video > "$(echo "$2" | sed 's/%(ext)s/mp4/')" ;;
+        esac
+        """);
 }

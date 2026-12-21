@@ -1,5 +1,7 @@
+using System.Net;
 using Shouldly;
 using Streamit.Engine.YouTube;
+using Streamit.Tests.Helpers;
 
 namespace Streamit.Tests.YouTube;
 
@@ -20,6 +22,36 @@ public sealed class YouTubeGameTests
     [TestMethod]
     public void Find_GameWithoutAName_ReturnsNull() =>
         YouTubeGame.Find("""<script>var ytInitialData = {"a":[{"title":{"content":"Game"}}]};</script>""").ShouldBeNull();
+
+    [TestMethod]
+    public async Task GetAsync_AsksForTheWatchPageInEnglish_AndReadsTheGame()
+    {
+        var http = new FakeHttp().Answer(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Page) }));
+
+        (await YouTubeGame.GetAsync(http.Client(), "pQDaO5pweLM", CancellationToken.None)).ShouldBe("Grand Theft Auto V");
+        http.Requests.Single().Uri.ShouldBe(new Uri("https://www.youtube.com/watch?v=pQDaO5pweLM&hl=en"));
+        http.Requests.Single().Headers["Accept-Language"].ShouldBe("en");
+    }
+
+    [TestMethod]
+    public async Task GetAsync_PageNotThere_IsNull() =>
+        (await YouTubeGame.GetAsync(new FakeHttp().Answer(HttpStatusCode.NotFound).Client(), "gone", CancellationToken.None)).ShouldBeNull();
+
+    [TestMethod]
+    public async Task GetAsync_NoNetwork_IsNull() =>
+        (await YouTubeGame.GetAsync(new FakeHttp().Answer(_ => throw new HttpRequestException("offline")).Client(), "x", CancellationToken.None))
+            .ShouldBeNull();
+
+    [TestMethod]
+    public async Task Games_AsksYouTubeOncePerVideo()
+    {
+        var http = new FakeHttp().Answer(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Page) }));
+        var games = new YouTubeGames(http.Client());
+
+        (await games.GetAsync("pQDaO5pweLM", CancellationToken.None)).ShouldBe("Grand Theft Auto V");
+        (await games.GetAsync("pQDaO5pweLM", CancellationToken.None)).ShouldBe("Grand Theft Auto V");
+        http.Requests.Count.ShouldBe(1);
+    }
 
     [TestMethod]
     [DataRow("")]

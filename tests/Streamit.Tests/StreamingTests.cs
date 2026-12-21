@@ -223,6 +223,104 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
+    public async Task StartAsync_YouTubeLinks_PlayFromTheLinksYtDlpGives()
+    {
+        // a is one file, b comes as picture and sound apart, c is gone from YouTube.
+        var ytDlp = FakeYtDlp.Script(_folder, $"""
+            case "$*" in
+              *a0000000000*) echo '{Clips.PathTo("a.mp4")}' ;;
+              *b0000000000*) echo '{Clips.PathTo("b.mp4")}'; echo '{Clips.PathTo("b.mp4")}' ;;
+              *) echo "ERROR: Video unavailable" >&2; exit 1 ;;
+            esac
+            """);
+        var playlist = new Playlist();
+        foreach (var video in new[] { YouTubeLink('a'), YouTubeLink('b'), YouTubeLink('c'), Clips.PathTo("a.mp4") })
+            playlist.Add(video);
+        Livestream livestream = null!;
+
+        var log = await StreamAsync(playlist, async log =>
+        {
+            _ = livestream.IsDownloadTooSlow;
+            // The warning about the broken handler is logged on a background thread, so wait for it too.
+            return await HasPlayed(log, "a.mp4")
+                && log.Any(line => line.StartsWith("Something following the stream failed") && line.Contains("The handler broke."));
+        }, created: stream =>
+        {
+            livestream = stream;
+            stream.YtDlp = ytDlp;
+            stream.OnAirChanged += _ => throw new InvalidOperationException("The handler broke.");
+        });
+
+        log.ShouldContain(line => line.StartsWith("Playing ") && line.Contains("a0000000000"));
+        log.ShouldContain(line => line.StartsWith("Playing ") && line.Contains("b0000000000"));
+        log.ShouldContain(line => line.StartsWith("Skipping ") && line.Contains("c0000000000") && line.Contains("ERROR: Video unavailable"));
+        log.ShouldContain(line => line.StartsWith("Something following the stream failed") && line.Contains("The handler broke."));
+    }
+
+    [TestMethod]
+    public async Task StartAsync_YouTubeLinkWithoutYtDlp_IsSkipped()
+    {
+        var playlist = new Playlist();
+        playlist.Add(YouTubeLink('a'));
+        playlist.Add(Clips.PathTo("a.mp4"));
+
+        var log = await StreamAsync(playlist, log => HasPlayed(log, "a.mp4"));
+
+        log.ShouldContain(line => line.StartsWith("Skipping ") && line.Contains("needs yt-dlp"));
+    }
+
+    [TestMethod]
+    public async Task StartAsync_YouTubeLinkFollowedByAFile_PlaysBoth()
+    {
+        // The look-ahead gets the next video ready while one plays, but only for YouTube links:
+        // a file is ready at once, so there is nothing to get ready after a link.
+        var ytDlp = FakeYtDlp.Printing(_folder, Clips.PathTo("a.mp4"));
+        var playlist = new Playlist();
+        playlist.Add(YouTubeLink('a'));
+        playlist.Add(Clips.PathTo("b.mp4"));
+
+        var log = await StreamAsync(playlist, log => HasPlayed(log, "b.mp4"), created: stream => stream.YtDlp = ytDlp);
+
+        log.ShouldContain(line => line.StartsWith("Playing ") && line.Contains("a0000000000"));
+        log.ShouldContain(line => line.StartsWith("Playing ") && line.Contains("b.mp4"));
+    }
+
+    [TestMethod]
+    public async Task GetTimelineAsync_AnInputThatCannotBeRead_IsNull()
+    {
+        var missing = _folder.PathTo("missing.mp4");
+
+        (await Livestream.GetTimelineAsync([missing], TestContext.CancellationToken)).ShouldBeNull();
+        (await Livestream.GetTimelineAsync([Clips.PathTo("a.mp4"), missing], TestContext.CancellationToken)).ShouldBeNull();
+    }
+
+    [TestMethod]
+    public async Task MeasureReadSpeedAsync_FileOrYouTubeLink_IsFasterThanRealTime()
+    {
+        var ytDlp = FakeYtDlp.Printing(_folder, Clips.PathTo("a.mp4"));
+
+        (await Livestream.MeasureReadSpeedAsync(Clips.PathTo("a.mp4"), null, TimeSpan.FromSeconds(10), TestContext.CancellationToken))
+            .ShouldNotBeNull().ShouldBeGreaterThan(1);
+        (await Livestream.MeasureReadSpeedAsync(YouTubeLink('a'), ytDlp, TimeSpan.FromSeconds(1), TestContext.CancellationToken))
+            .ShouldNotBeNull().ShouldBeGreaterThan(1);
+    }
+
+    [TestMethod]
+    public async Task MeasureReadSpeedAsync_NotAVideo_IsNull()
+    {
+        await File.WriteAllTextAsync(_folder.PathTo("text.mp4"), "not a video", TestContext.CancellationToken);
+
+        (await Livestream.MeasureReadSpeedAsync(_folder.PathTo("text.mp4"), null, TimeSpan.FromSeconds(1), TestContext.CancellationToken)).ShouldBeNull();
+    }
+
+    [TestMethod]
+    public async Task MeasureReadSpeedAsync_YouTubeLinkWithoutYtDlp_Throws() =>
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            Livestream.MeasureReadSpeedAsync(YouTubeLink('a'), null, TimeSpan.FromSeconds(1), TestContext.CancellationToken));
+
+    private static string YouTubeLink(char id) => $"https://www.youtube.com/watch?v={new string(id, 1)}0000000000";
+
+    [TestMethod]
     public async Task StartAsync_SkipsFilesThatAreNotVideos()    {
         await File.WriteAllTextAsync(_folder.PathTo("videos/a.mp4"), "not a video", TestContext.CancellationToken);
         File.Copy(Clips.PathTo("a.mp4"), _folder.PathTo("videos/b.mp4"));

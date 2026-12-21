@@ -9,6 +9,27 @@ namespace Streamit.Tests;
 public sealed class LivestreamTests
 {
     [TestMethod]
+    [DataRow(false, false, null, StreamState.Stopped)]
+    [DataRow(false, false, StreamState.Live, StreamState.Stopped)]
+    [DataRow(true, false, null, StreamState.Connecting)]
+    [DataRow(true, true, null, StreamState.Reconnecting)]
+    [DataRow(true, true, StreamState.Connecting, StreamState.Reconnecting)]
+    [DataRow(true, false, StreamState.Connecting, StreamState.Connecting)]
+    [DataRow(true, true, StreamState.Live, StreamState.Live)]
+    public void State_FollowsTheSession_AndSaysWhenItIsStartingOver(bool running, bool restarting, StreamState? session, StreamState state) =>
+        Livestream.StateOf(running, restarting, session).ShouldBe(state);
+
+    [TestMethod]
+    public void NotStarted_IsStopped_AndHasNothingToSkip()
+    {
+        var livestream = new Livestream { Source = new Playlist(), Destination = new LocalDestination(), Settings = new() };
+
+        livestream.State.ShouldBe(StreamState.Stopped);
+        livestream.IsDownloadTooSlow.ShouldBeFalse();
+        livestream.Skip().ShouldBeFalse();
+    }
+
+    [TestMethod]
     public void GetVideoArguments_NoBitrate_CopiesVideo()
     {
         CreateLivestream(videoBitrateKbps: null).GetVideoArguments()

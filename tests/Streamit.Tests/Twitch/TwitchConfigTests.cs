@@ -96,6 +96,19 @@ public sealed class TwitchConfigTests : IDisposable
     }
 
     [TestMethod]
+    public async Task ResolveAsync_VideoWithItsOwnCategory_IsKeptByVideo()
+    {
+        _http.Answer(HttpStatusCode.OK, Found("1", "Always On"))
+             .Answer(HttpStatusCode.OK, Found("2", "Elden Ring"));
+        var config = new TwitchConfig { Categories = new() { ["/videos/boss.mp4"] = "Elden Ring" } };
+
+        var (categories, _) = await ResolveAsync(config, "/videos");
+
+        categories.BySource.ShouldBeEmpty();
+        categories.ByVideo.ShouldBe(new Dictionary<string, TwitchCategory?> { ["/videos/boss.mp4"] = new("2", "Elden Ring") });
+    }
+
+    [TestMethod]
     public async Task ResolveAsync_FolderWrittenWithATrailingSlash_IsKeptUnderTheSourcesOwnPath()
     {
         _http.Answer(HttpStatusCode.OK, Found("1", "Always On"))

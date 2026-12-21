@@ -173,6 +173,48 @@ public sealed class TwitchAuthTests
     }
 
     [TestMethod]
+    public async Task SignOutAsync_ForgetsTheSignIn()
+    {
+        _store.SignIn = SignedIn("a1", "r1", TimeSpan.FromHours(1));
+        await _auth.GetAsync(Ct);
+        var changed = 0;
+        _auth.SignedInChanged += () => changed++;
+
+        await _auth.SignOutAsync(Ct);
+
+        _store.SignIn.ShouldBeNull();
+        _auth.Current.ShouldBeNull();
+        changed.ShouldBe(1);
+    }
+
+    [TestMethod]
+    public async Task GetAsync_SignedOutElsewhereBeforeRenewing_IsSignedOutHereToo()
+    {
+        _store.SignIn = SignedIn("a1", "r1", TimeSpan.FromHours(1));
+        await _auth.GetAsync(Ct);
+        _store.SignIn = null;
+        _clock.Now += TimeSpan.FromHours(1);
+
+        (await _auth.GetAsync(Ct)).ShouldBeNull();
+        _auth.Current.ShouldBeNull();
+        _http.Requests.ShouldBeEmpty();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_TwitchDownWhileRenewing_ThrowsAndKeepsTheSignIn()
+    {
+        _store.SignIn = SignedIn("a1", "r1", TimeSpan.FromMinutes(4));
+        _http.Answer(HttpStatusCode.ServiceUnavailable);
+
+        (await Should.ThrowAsync<TwitchException>(() => _auth.GetAsync(Ct))).Failure.ShouldBe(TwitchFailure.Unreachable);
+        _store.SignIn.ShouldNotBeNull().RefreshToken.ShouldBe("r1");
+    }
+
+    [TestMethod]
+    public void Tokens_NeverShowThemselvesInText() =>
+        new TwitchTokens("secret-a", TimeSpan.FromHours(1), "secret-r").ToString().ShouldBe("TwitchTokens");
+
+    [TestMethod]
     public void SignIn_JsonRoundTrip_KeepsEverything()
     {
         var signIn = SignedIn("a1", "r1", TimeSpan.FromHours(1));

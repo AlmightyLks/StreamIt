@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Shouldly;
 using Streamit.Engine;
 using Streamit.Engine.Control;
@@ -99,6 +100,62 @@ public sealed class ControlTests : IDisposable
         await using var server = await StartAsync();
 
         File.GetUnixFileMode(Path.GetDirectoryName(Socket)!).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    [TestMethod]
+    public async Task StreamThatClosesWithoutAnswering_IsAnError()
+    {
+        await using var server = RawServer(async client =>
+        {
+            using var reader = new StreamReader(new NetworkStream(client));
+            await reader.ReadLineAsync(TestContext.CancellationToken);
+        });
+
+        (await Should.ThrowAsync<IOException>(() => SendAsync(ControlSocket.Status))).Message.ShouldBe("The stream ended before it answered.");
+    }
+
+    [TestMethod]
+    public async Task Stop_StreamThatCutsTheConnection_HasEndedJustTheSame()
+    {
+        // Closing without reading the command cuts the connection rather than closing it.
+        await using var server = RawServer(async client =>
+        {
+            await client.SendAsync("{}\n"u8.ToArray(), TestContext.CancellationToken);
+            await Task.Delay(50, TestContext.CancellationToken);
+        });
+
+        (await SendAsync(ControlSocket.Stop)).ShouldBe(new ControlReply());
+    }
+
+    [TestMethod]
+    public async Task Send_Cancelled_Throws()
+    {
+        await using var server = await StartAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => ControlClient.SendAsync(Socket, ControlSocket.Status, new CancellationToken(true)));
+    }
+
+    /// <summary>A stand-in stream that takes one client at the socket and does what <paramref name="serve"/> says.</summary>
+    private RawListener RawServer(Func<Socket, Task> serve)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Socket)!);
+        var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(Socket));
+        listener.Listen();
+        return new RawListener(listener, Task.Run(async () =>
+        {
+            using var client = await listener.AcceptAsync(TestContext.CancellationToken);
+            await serve(client);
+        }));
+    }
+
+    private sealed class RawListener(Socket listener, Task serving) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await serving;
+            listener.Dispose();
+        }
     }
 
     [TestMethod]
