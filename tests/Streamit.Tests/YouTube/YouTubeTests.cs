@@ -421,6 +421,9 @@ public sealed class YouTubeTests
     [TestMethod]
     public async Task GetStreamUrlsAsync_NoLink_IsAnError()
     {
+        if (OperatingSystem.IsWindows())
+            Assert.Inconclusive("The stand-in yt-dlp is a shell script.");
+
         using var folder = new TempFolder();
 
         (await Should.ThrowAsync<InvalidOperationException>(() => FakeYtDlp.Printing(folder, "\n").GetStreamUrlsAsync("https://www.youtube.com/watch?v=a0000000000")))
