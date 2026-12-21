@@ -81,6 +81,23 @@ public class Livestream
         running = true;
         lastOnAir = null; // A new start announces its first video, even one that was on air when the last run ended
         restarting = false;
+        // asendcmd/sendcmd need their commands files to exist and contain at least one command.
+        try
+        {
+            var initialVolume = Math.Clamp(Settings.VolumePercent, 0, 100) / 100.0;
+            File.WriteAllText(_audioCommandsFile,
+                $"0-999999 volume volume {initialVolume.ToString("0.###", CultureInfo.InvariantCulture)};\n");
+
+            var videoCommands = "";
+            if (Settings.Resolution is { Width: var w, Height: var h })
+                videoCommands = $"0-999999 scale w {w};\n0-999999 scale h {h};\n";
+            else
+                videoCommands = "0-999999 scale w 0;\n"; // Placeholder; no resolution set
+            File.WriteAllText(_videoCommandsFile, videoCommands);
+        }
+        catch (IOException)
+        {
+        }
         try
         {
             await KeepStreamingAsync(resume, cancellationToken);
@@ -232,7 +249,7 @@ public class Livestream
         ? [
             .. Settings.Encoder.GetGlobalArguments(),   // The GPU device, when the encoder needs one
             .. Settings.Encoder.GetEncodeArguments(kbps), // Re-encode as H.264 at a constant bitrate
-            .. Settings.Encoder.GetFilterArguments(Settings.Resolution, Settings.FrameRate), // Fixed size and frame rate, if set
+            .. Settings.Encoder.GetFilterArguments(Settings.Resolution, Settings.FrameRate, _videoCommandsFile), // Fixed size and frame rate, if set
         ]
         : [
             "-c:v", "copy",                                 // Pass video through unchanged
@@ -759,19 +776,81 @@ public class Livestream
         return true;
     }
 
+    /// <summary>The file where video commands are written for <see cref="SetResolution"/>.</summary>
+    private readonly string _videoCommandsFile = Path.Combine(Path.GetTempPath(), $"streamit-video-{Guid.NewGuid():N}.txt");
+
+    /// <summary>The file where audio commands are written for <see cref="SetVolume"/>.</summary>
+    private readonly string _audioCommandsFile = Path.Combine(Path.GetTempPath(), $"streamit-audio-{Guid.NewGuid():N}.txt");
+
     /// <summary>
-    /// The sender's sound: passed through unchanged at full volume, else turned down to
-    /// <see cref="LivestreamSettings.VolumePercent"/> and encoded again as AAC.
+    /// The sender's sound: always turned down to <see cref="LivestreamSettings.VolumePercent"/> and encoded
+    /// again as AAC, so the volume can be changed at runtime via <see cref="SetVolume"/>.
     /// </summary>
-    private IEnumerable<string> GetAudioArguments() =>
-        Math.Clamp(Settings.VolumePercent, 0, 100) is var volume and < 100
-            ?
-            [
-                "-af", $"volume={(volume / 100.0).ToString("0.##", CultureInfo.InvariantCulture)}", // Turn the sound down
-                "-c:a", "aac",                                                                    // AAC audio
-                "-b:a", $"{VideoConvert.AudioBitrateKbps}k",                                      // At one bitrate
-            ]
-            : ["-c:a", "copy"];                                                                   // Pass the sound through unchanged
+    private IEnumerable<string> GetAudioArguments()
+    {
+        var volume = Math.Clamp(Settings.VolumePercent, 0, 100) / 100.0;
+        return
+        [
+            "-af", $"asendcmd=f='{_audioCommandsFile}',volume={volume.ToString("0.##", CultureInfo.InvariantCulture)}",
+            "-c:a", "aac",
+            "-b:a", $"{VideoConvert.AudioBitrateKbps}k",
+        ];
+    }
+
+    /// <summary>
+    /// Changes the stream's volume at runtime, without restarting the sender. The change takes
+    /// effect on the next audio chunk ffmpeg processes.
+    /// </summary>
+    public void SetVolume(int percent)
+    {
+        percent = Math.Clamp(percent, 0, 100);
+        Settings.VolumePercent = percent;
+        var command = $"0-999999 volume volume {(percent / 100.0).ToString("0.###", CultureInfo.InvariantCulture)};\n";
+        try
+        {
+            File.AppendAllText(_audioCommandsFile, command);
+        }
+        catch (IOException)
+        {
+            // The file may not exist yet; ffmpeg creates it on first read.
+        }
+    }
+
+    /// <summary>Deletes the commands files. Called when the stream stops.</summary>
+    public void Cleanup()
+    {
+        try
+        {
+            if (File.Exists(_videoCommandsFile))
+                File.Delete(_videoCommandsFile);
+            if (File.Exists(_audioCommandsFile))
+                File.Delete(_audioCommandsFile);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Changes the stream's resolution at runtime, without restarting the sender. The change takes
+    /// effect on the next video chunk ffmpeg processes. Note: stretches the video, since the pad
+    /// filter (used for black bars) does not support runtime commands.
+    /// </summary>
+    public void SetResolution(VideoSize? resolution)
+    {
+        Settings.Resolution = resolution;
+        if (resolution is not { Width: var w, Height: var h })
+            return;
+
+        var command = $"0-999999 scale w {w};\n0-999999 scale h {h};\n";
+        try
+        {
+            File.AppendAllText(_videoCommandsFile, command);
+        }
+        catch (IOException)
+        {
+        }
+    }
 
     /// <summary>A video ready to play: what ffmpeg reads for it, and its streams' spans.</summary>
     private sealed record Ready(string Video, IReadOnlyList<string> Inputs, Timeline Timeline, long At);

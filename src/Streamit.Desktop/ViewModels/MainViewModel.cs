@@ -37,29 +37,45 @@ public partial class MainViewModel : ViewModelBase
         Setup.CanClearPrepared = () => !IsLive;
         Live.StopRequested += (_, _) => _ = StopAsync();
 
-        // While live, changing quality, volume or destination applies at once: rebuild the
-        // settings and ask the engine to restart the sender with them.
+        // While live, changing quality applies at once: rebuild the
+        // settings and ask the engine to restart the sender with them. Restarts are debounced:
+        // dragging a slider fires many changes, and each would interrupt the previous restart.
+        // Volume and resolution changes apply at runtime via sendcmd, without a restart.
+        // Frame rate and bitrate changes are stored but only apply on the next stream start.
         Setup.PropertyChanged += (_, args) =>
         {
             if (!IsLive || _livestream is null)
                 return;
 
+            if (args.PropertyName == nameof(SetupViewModel.Volume))
+            {
+                _livestream.SetVolume(Setup.Volume);
+                return;
+            }
+
             if (args.PropertyName is nameof(SetupViewModel.Preset) or nameof(SetupViewModel.SelectedResolution)
-                or nameof(SetupViewModel.FrameRate) or nameof(SetupViewModel.BitrateText)
-                or nameof(SetupViewModel.Volume)
                 or nameof(SetupViewModel.WidthText) or nameof(SetupViewModel.HeightText))
             {
                 if (Setup.BuildSettings() is { } settings)
                 {
                     _livestream.Settings = settings;
-                    _livestream.RequestRestart();
-                    Setup.Status = "Applying changes — restarting the stream…";
-                    _ = Task.Run(async () =>
-                    {
-                        await Task.Delay(2000);
-                        await Dispatcher.UIThread.InvokeAsync(() => Setup.Status = null);
-                    });
+                    _livestream.SetResolution(settings.Resolution);
                 }
+                return;
+            }
+
+            if (args.PropertyName is nameof(SetupViewModel.FrameRate) or nameof(SetupViewModel.BitrateText))
+            {
+                // These need a restart; store the settings and tell the user they apply on next start.
+                if (Setup.BuildSettings() is { } settings)
+                    _livestream.Settings = settings;
+                Setup.Status = "Frame rate and bitrate changes apply on the next stream start.";
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(3000);
+                    await Dispatcher.UIThread.InvokeAsync(() => Setup.Status = null);
+                });
+                return;
             }
         };
 
@@ -188,6 +204,7 @@ public partial class MainViewModel : ViewModelBase
 
         _streamCancellation = null;
         _streamTask = null;
+        _livestream?.Cleanup();
         _livestream = null;
         if (_twitch is { } twitch)
         {

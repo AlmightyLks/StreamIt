@@ -154,22 +154,35 @@ public sealed record VideoEncoder(string Name)
     /// The filters that make every video one size and frame rate, then upload the frames to the GPU
     /// when the encoder needs them there.
     /// </summary>
-    internal IEnumerable<string> GetFilterArguments(VideoSize? resolution, int? frameRate)
+    internal IEnumerable<string> GetFilterArguments(VideoSize? resolution, int? frameRate, string? commandsFile = null)
     {
-        string[] filters =
-        [
-            .. resolution is { Width: var w, Height: var h }
-                ? [
-                    $"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2", // Fit inside, keeping the shape
-                    $"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",     // Centre it, with black bars around
-                    "setsar=1",                             // Square pixels
-                ]
-                : Array.Empty<string>(),
-            .. frameRate is { } fps ? [$"fps={fps}"] : Array.Empty<string>(), // Drop or repeat frames to match
-            .. Name == "h264_vaapi" ? ["format=nv12", "hwupload"] : Array.Empty<string>(), // The GPU takes NV12 frames, uploaded to it
-        ];
+        var filters = new List<string>();
 
-        return filters.Length == 0 ? [] : ["-vf", string.Join(',', filters)];
+        if (commandsFile is not null && resolution is { Width: var w, Height: var h })
+        {
+            // Runtime-capable: scale with explicit dimensions, sendcmd for live changes.
+            // Note: stretches instead of preserving aspect ratio, since pad doesn't support commands.
+            filters.Add($"sendcmd=f='{commandsFile}'");
+            filters.Add($"scale=w={w}:h={h}");
+            filters.Add("setsar=1");
+        }
+        else if (resolution is { Width: var w2, Height: var h2 })
+        {
+            filters.Add($"scale={w2}:{h2}:force_original_aspect_ratio=decrease:force_divisible_by=2"); // Fit inside, keeping the shape
+            filters.Add($"pad={w2}:{h2}:(ow-iw)/2:(oh-ih)/2");     // Centre it, with black bars around
+            filters.Add("setsar=1");                             // Square pixels
+        }
+
+        if (frameRate is { } fps)
+            filters.Add($"fps={fps}"); // Drop or repeat frames to match
+
+        if (Name == "h264_vaapi")
+        {
+            filters.Add("format=nv12");
+            filters.Add("hwupload"); // The GPU takes NV12 frames, uploaded to it
+        }
+
+        return filters.Count == 0 ? [] : ["-vf", string.Join(',', filters)];
     }
 
     // The rate control every platform asks for: one target, never above or below it, a rate-control
