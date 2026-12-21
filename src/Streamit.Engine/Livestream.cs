@@ -53,11 +53,8 @@ public class Livestream
     /// </summary>
     internal double ReadRate { get; init; } = 1;
 
-    /// <summary>First wait before restarting a failed stream; doubles after each failure in a row.</summary>
-    internal TimeSpan FirstRetryDelay { get; init; } = TimeSpan.FromSeconds(1);
-
-    /// <summary>Longest wait before restarting.</summary>
-    internal TimeSpan MaxRetryDelay { get; init; } = TimeSpan.FromSeconds(60);
+    /// <summary>Wait before restarting a failed stream. Fixed, not exponential.</summary>
+    internal TimeSpan FirstRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>A stream that ran this long before failing counts as healthy, so the waits start over.</summary>
     internal TimeSpan HealthyAfter { get; init; } = TimeSpan.FromSeconds(60);
@@ -132,9 +129,7 @@ public class Livestream
             failuresInARow = Stopwatch.GetElapsedTime(started) >= HealthyAfter ? 1 : failuresInARow + 1;
             resume = session.GetResumePoint();
 
-            var delay = TimeSpan.FromTicks(Math.Min(
-                FirstRetryDelay.Ticks * (1L << Math.Min(failuresInARow - 1, 30)),
-                MaxRetryDelay.Ticks));
+            var delay = FirstRetryDelay;
             if (resume is null)
                 Warn("{Failure}. Restarting in {Delay:0.###} s.", failure, delay.TotalSeconds);
             else
