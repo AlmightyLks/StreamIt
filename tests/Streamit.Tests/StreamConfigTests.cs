@@ -401,6 +401,41 @@ public sealed class StreamConfigTests : IDisposable
     }
 
     [TestMethod]
+    public void DesktopImport_LoadAuto_MissingFile_ThrowsInvalidData()
+    {
+        var path = _folder.PathTo("does-not-exist.json");
+
+        Should.Throw<InvalidDataException>(() => DesktopConfigImport.LoadAuto(path));
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_JsonArray_ReturnsFalse()
+    {
+        var path = _folder.PathTo("array.json");
+        File.WriteAllText(path, """["videos", "more"]""");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_TruncatedAfterPropertyName_ReturnsFalse()
+    {
+        var path = _folder.PathTo("truncated.json");
+        File.WriteAllText(path, """{"folder":""");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_TruncatedBeforeEndObject_ReturnsFalse()
+    {
+        var path = _folder.PathTo("truncated.json");
+        File.WriteAllText(path, """{"folder": "videos"}""".TrimEnd('}'));
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
     public void DesktopImport_IsDesktopFormat_EmptySources_ReturnsTrue()
     {
         var path = _folder.PathTo("empty-sources.json");

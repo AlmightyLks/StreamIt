@@ -63,17 +63,12 @@ public static class DesktopConfigImport
             if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
                 return false;
 
-            while (reader.Read())
+            // Inside the object every token before EndObject is a property name; with
+            // isFinalBlock the reader throws on truncated JSON rather than returning false.
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
             {
-                if (reader.TokenType == JsonTokenType.EndObject)
-                    return false;
-                if (reader.TokenType != JsonTokenType.PropertyName)
-                    continue;
-
                 var isSources = reader.ValueTextEquals("sources"u8);
-                if (!reader.Read())
-                    return false;
-
+                reader.Read();
                 if (isSources)
                     return reader.TokenType == JsonTokenType.StartArray;
 
