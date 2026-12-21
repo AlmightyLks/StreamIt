@@ -38,6 +38,28 @@ public static partial class VideoNames
     public static string? YouTubeIdOf(string file) =>
         Downloaded().Match(Path.GetFileName(file)) is { Success: true } match ? match.Groups["id"].Value : null;
 
+    /// <summary>The YouTube video with this id, when a source listed it; null otherwise.</summary>
+    public static YouTubeVideo? YouTubeVideoById(string id) =>
+        Streamed.Values.FirstOrDefault(video => video.Id == id);
+
+    /// <summary>
+    /// The upload date of a downloaded YouTube video, parsed from its file name's prefix.
+    /// Channel downloads are prefixed with the upload date (yyyy-MM-dd); playlist downloads
+    /// with a sequence number, which is not a date and yields null.
+    /// </summary>
+    public static DateTimeOffset? UploadedOf(string file)
+    {
+        var match = Downloaded().Match(Path.GetFileName(file));
+        if (!match.Success)
+            return null;
+
+        return DateTimeOffset.TryParseExact(match.Groups[1].Value, "yyyy-MM-dd",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var date)
+            ? date
+            : null;
+    }
+
     /// <summary>How long a video streamed from YouTube is, as its source listed it.</summary>
     public static TimeSpan? DurationOf(string video) => Streamed.GetValueOrDefault(video)?.Duration;
 
