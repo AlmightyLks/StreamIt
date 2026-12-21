@@ -366,6 +366,118 @@ public sealed class StreamConfigTests : IDisposable
         result.Config.Bitrate.ShouldBe(6000);
     }
 
+    [TestMethod]
+    public void DesktopImport_MalformedJson_ThrowsInvalidData()
+    {
+        var path = _folder.PathTo("malformed.json");
+        File.WriteAllText(path, "{ not valid json !!!");
+
+        Should.Throw<InvalidDataException>(() => DesktopConfigImport.Load(path));
+    }
+
+    [TestMethod]
+    public void DesktopImport_MissingFile_ThrowsInvalidData()
+    {
+        var path = _folder.PathTo("does-not-exist.json");
+
+        Should.Throw<InvalidDataException>(() => DesktopConfigImport.Load(path));
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_MalformedJson_ReturnsFalse()
+    {
+        var path = _folder.PathTo("malformed.json");
+        File.WriteAllText(path, "{ not valid json !!!");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_MissingFile_ReturnsFalse()
+    {
+        var path = _folder.PathTo("does-not-exist.json");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_EmptySources_ReturnsTrue()
+    {
+        var path = _folder.PathTo("empty-sources.json");
+        File.WriteAllText(path, """{ "destination": "Twitch", "sources": [] }""");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeTrue();
+    }
+
+    [TestMethod]
+    public void DesktopImport_EmptySources_LoadsAsDesktopFormat()
+    {
+        var path = _folder.PathTo("empty-sources.json");
+        File.WriteAllText(path, """{ "destination": "Twitch", "sources": [] }""");
+
+        var result = DesktopConfigImport.LoadAuto(path);
+
+        result.Config.Destination.ShouldBe(StreamPlatform.Twitch);
+        result.Config.Folders.ShouldBeNull();
+        result.StreamKey.ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void DesktopImport_ExcludedWithEmptyString_SkipsNullResolution()
+    {
+        var path = _folder.PathTo("empty-excluded.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Local",
+              "sources": [{ "folder": "videos", "enabled": true, "excluded": ["", "videos/bad.mp4"] }]
+            }
+            """);
+
+        var result = DesktopConfigImport.Load(path);
+
+        // The empty string resolves to null and is filtered out; only the valid path remains.
+        result.Config.Exclude.ShouldBe([Path.Combine(_folder.Path, "videos/bad.mp4")]);
+    }
+
+    [TestMethod]
+    public void DesktopImport_JsonNull_ThrowsInvalidData()
+    {
+        var path = _folder.PathTo("null.json");
+        File.WriteAllText(path, "null");
+
+        Should.Throw<InvalidDataException>(() => DesktopConfigImport.Load(path));
+    }
+
+    [TestMethod]
+    public void DesktopImport_NoSourcesField_TreatedAsEmpty()
+    {
+        var path = _folder.PathTo("no-sources.json");
+        File.WriteAllText(path, """{ "destination": "Local", "bitrateKbps": 6000 }""");
+
+        var result = DesktopConfigImport.Load(path);
+
+        result.Config.Folders.ShouldBeNull();
+        result.Config.YouTube.ShouldBeNull();
+        result.Config.Bitrate.ShouldBe(6000);
+    }
+
+    [TestMethod]
+    public void DesktopImport_InvalidResolution_Ignored()
+    {
+        var path = _folder.PathTo("bad-resolution.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Local",
+              "sources": [{ "folder": "videos", "enabled": true, "excluded": [] }],
+              "resolution": "not-a-size"
+            }
+            """);
+
+        var result = DesktopConfigImport.Load(path);
+
+        result.Config.Resolution.ShouldBeNull();
+    }
+
     private StreamConfig Load(string json)
     {
         var path = _folder.PathTo("streamit.json");

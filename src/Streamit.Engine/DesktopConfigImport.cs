@@ -49,11 +49,9 @@ public static class DesktopConfigImport
         try
         {
             using var document = JsonDocument.Parse(File.ReadAllText(path));
-            // The desktop format has a sources array of objects; the CLI's has folder/folders as strings.
+            // The desktop format always has a sources array; the CLI's never does.
             return document.RootElement.TryGetProperty("sources", out var sources)
-                && sources.ValueKind == JsonValueKind.Array
-                && sources.GetArrayLength() > 0
-                && sources[0].ValueKind == JsonValueKind.Object;
+                && sources.ValueKind == JsonValueKind.Array;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -83,7 +81,7 @@ public static class DesktopConfigImport
                 youTubeMode ??= source.Mode;
             }
             if (source.Excluded is { } excluded)
-                exclude.AddRange(excluded.Select(path => Resolve(path)!));
+                exclude.AddRange(excluded.Select(Resolve).OfType<string>());
         }
 
         // Sent unchanged means no re-encode: no bitrate, resolution or frame rate is given.
@@ -129,21 +127,17 @@ public static class DesktopConfigImport
     }
 
     // The desktop's JSON shape, mirrored here so the CLI can read it without referencing the desktop assembly.
+    // Only the fields the CLI reads are kept; the rest are ignored during deserialization.
     internal sealed record DesktopConfigDto(
         string? Destination,
-        string? Folder,
         DesktopSourceDto[]? Sources,
-        string[]? VideoOrder,
         bool? SendUnchanged,
         string? Resolution,
         string? CustomResolution,
         int? FrameRate,
         int? BitrateKbps,
-        int? Volume,
-        bool? Resume,
         bool? ConvertAhead,
         string? ProcessedFolder,
-        bool? LoggingEnabled,
         string? YtDlp,
         string? TwitchTitle,
         bool? TwitchChangeTitle,
@@ -158,10 +152,7 @@ public static class DesktopConfigImport
         bool Enabled,
         string[]? Excluded,
         string? YouTube = null,
-        [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeMode>))] YouTubeMode? Mode = null,
-        string? Title = null,
-        [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeTabs>))] YouTubeTabs? Tabs = null,
-        bool? AutoUpdate = null);
+        [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeMode>))] YouTubeMode? Mode = null);
 
     internal sealed record DesktopSecretsDto(string? StreamKey, TwitchSignIn? TwitchSignIn);
 }

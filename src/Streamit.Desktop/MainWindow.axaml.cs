@@ -27,7 +27,7 @@ public partial class MainWindow : Window
         // apart from the configuration.
         if (WindowGeometry.Load() is { } geometry)
         {
-            if (geometry is { Width: { } width, Height: { } height })
+            if (geometry.Width is { } width && geometry.Height is { } height)
             {
                 Width = width;
                 Height = height;

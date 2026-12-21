@@ -326,7 +326,8 @@ public partial class SetupViewModel : ViewModelBase
             var folder = Path.GetDirectoryName(path) ?? "";
             var name = Path.GetFileNameWithoutExtension(path);
             var extension = Path.GetExtension(path);
-            path = Path.Combine(folder, $"{name}-SECRETS{extension}");
+            if (!name.EndsWith("-SECRETS", StringComparison.OrdinalIgnoreCase))
+                path = Path.Combine(folder, $"{name}-SECRETS{extension}");
         }
 
         try
@@ -1449,7 +1450,7 @@ public partial class SetupViewModel : ViewModelBase
                 // Processing ahead, new arrivals are converted in the background so they are ready
                 // without a manual run; the live queue takes the copies when they are done.
                 if (ConvertAhead)
-                    _ = AutoConvertNewVideosAsync(addedItems);
+                    _ = AutoConvertSafelyAsync(addedItems);
             }
         });
 
@@ -1844,6 +1845,22 @@ public partial class SetupViewModel : ViewModelBase
         OnPropertyChanged(nameof(ConversionPending));
         if (failed > 0)
             Status = $"{failed} of {Videos.Count} videos could not be processed; the stream leaves them out.";
+    }
+
+    /// <summary>
+    /// Runs <see cref="AutoConvertNewVideosAsync"/> without letting a failure escape the
+    /// fire-and-forget call: a background conversion that throws takes nothing else down.
+    /// </summary>
+    private async Task AutoConvertSafelyAsync(List<VideoItemViewModel> items)
+    {
+        try
+        {
+            await AutoConvertNewVideosAsync(items);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Status = $"Could not process new videos: {e.Message}";
+        }
     }
 
     /// <summary>
