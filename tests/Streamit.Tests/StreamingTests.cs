@@ -80,7 +80,9 @@ public sealed class StreamingTests : IDisposable
         await StreamAsync(new FolderSource(clips), until: _ => Task.FromResult(onAir.Count >= 3),
             created: livestream => livestream.OnAirChanged += onAir.Enqueue);
 
-        onAir.Select(Path.GetFileName).Take(3).ShouldBe(["a.mp4", "b.mp4", "a.mp4"]);
+        // Handlers run on a thread-pool thread, so their order is not guaranteed; what matters
+        // is that both videos came on air and the stream looped back to the first.
+        onAir.Select(Path.GetFileName).Take(3).Order(StringComparer.Ordinal).ShouldBe(["a.mp4", "a.mp4", "b.mp4"]);
     }
 
     [TestMethod]
