@@ -61,40 +61,7 @@ public partial class MainViewModel : ViewModelBase
     private bool _isLive;
 
     /// <summary>The strip along the bottom keeps the stream in sight from the setup page; the live page shows it all already.</summary>
-    public bool ShowsStatusStrip => IsLive && CurrentPage is Page.Setup;
-
-    /// <summary>Which page the rail shows: the setup view or the live view.</summary>
-    public enum Page
-    {
-        Setup,
-        Live,
-    }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SetupPage))]
-    [NotifyPropertyChangedFor(nameof(LivePage))]
-    [NotifyPropertyChangedFor(nameof(ShowsStatusStrip))]
-    private Page _currentPage = Page.Setup;
-
-    public bool SetupPage
-    {
-        get => CurrentPage is Page.Setup;
-        set
-        {
-            if (value)
-                CurrentPage = Page.Setup;
-        }
-    }
-
-    public bool LivePage
-    {
-        get => CurrentPage is Page.Live;
-        set
-        {
-            if (value)
-                CurrentPage = Page.Live;
-        }
-    }
+    public bool ShowsStatusStrip => IsLive;
 
     /// <summary>Which GPU or CPU encoder the machine has, detected once at start-up.</summary>
     private async Task DetectEncoderAsync()
@@ -147,7 +114,6 @@ public partial class MainViewModel : ViewModelBase
             _streamTask = livestream.StartAsync(request.Resume, _streamCancellation.Token);
             _streamingCopies = request.Converted;
             IsLive = true;
-            CurrentPage = Page.Live;
             _ = WatchForEndAsync(_streamTask);
             _log.Information("Streaming {Videos} videos to {Destination}", request.Playlist.Count, destination.ToString());
         }
@@ -203,7 +169,6 @@ public partial class MainViewModel : ViewModelBase
         PlayHistory.Save();
         Setup.ShowHistory();
         IsLive = false;
-        CurrentPage = Page.Setup;
         _log.Information("Stopped.");
     }
 
