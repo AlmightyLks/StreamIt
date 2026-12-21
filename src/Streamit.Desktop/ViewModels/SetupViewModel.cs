@@ -121,8 +121,9 @@ public partial class SetupViewModel : ViewModelBase
     /// <summary>Asks for a profile name, with an optional current value; null when cancelled. Wired up by the view.</summary>
     public Func<string, string?, Task<string?>>? PromptForName { get; set; }
 
-    /// <summary>Asks where to save an export; null when cancelled. Wired up by the view.</summary>
-    public Func<Task<string?>>? PickSaveFile { get; set; }
+    /// <summary>Asks where to save an export; null when cancelled. Wired up by the view.
+    /// The argument is whether the export includes secrets, for the suggested file name.</summary>
+    public Func<bool, Task<string?>>? PickSaveFile { get; set; }
 
     /// <summary>Asks which file to import; null when cancelled. Wired up by the view.</summary>
     public Func<Task<string?>>? PickOpenFile { get; set; }
@@ -314,9 +315,18 @@ public partial class SetupViewModel : ViewModelBase
         if (options is null)
             return;
 
-        var path = await pickFile();
+        var path = await pickFile(options.IncludeSecrets);
         if (path is null)
             return;
+
+        // A file with secrets carries a visible mark in its name, so it is never mistaken for a safe one.
+        if (options.IncludeSecrets)
+        {
+            var folder = Path.GetDirectoryName(path) ?? "";
+            var name = Path.GetFileNameWithoutExtension(path);
+            var extension = Path.GetExtension(path);
+            path = Path.Combine(folder, $"{name}-SECRETS{extension}");
+        }
 
         try
         {

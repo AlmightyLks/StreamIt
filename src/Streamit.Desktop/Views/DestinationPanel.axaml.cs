@@ -56,7 +56,7 @@ public partial class DestinationPanel : UserControl
                     return null;
                 return await NamePromptWindow.ShowAsync(owner, question, current);
             };
-            setup.PickSaveFile = async () =>
+            setup.PickSaveFile = async (includeSecrets) =>
             {
                 if (TopLevel.GetTopLevel(this) is not { } top)
                     return null;
@@ -64,7 +64,7 @@ public partial class DestinationPanel : UserControl
                 {
                     Title = "Export configuration",
                     DefaultExtension = "json",
-                    SuggestedFileName = $"{setup.ActiveProfileName}.json",
+                    SuggestedFileName = $"{setup.ActiveProfileName}{(includeSecrets ? "-SECRETS" : "")}.json",
                     FileTypeChoices = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }],
                 });
                 return file?.Path.LocalPath;
