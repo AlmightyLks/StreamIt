@@ -48,6 +48,10 @@ public partial class VideoItemViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isNext;
 
+    /// <summary>The row's place in the list that shows it, from 1; stamped by the list's owner.</summary>
+    [ObservableProperty]
+    private int _number;
+
     /// <summary>How far into it the next stream picks up, when it starts with this video.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StateText))]

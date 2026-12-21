@@ -87,16 +87,18 @@
                     </ListBox.ItemsPanel>
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:VideoItemViewModel">
-                            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+                            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
                                 <PathIcon Classes="grip" VerticalAlignment="Center" Cursor="SizeAll" />
-                                <Border Grid.Column="1" Width="80" Height="45" CornerRadius="6" ClipToBounds="True" Margin="10,0,0,0"
+                                <TextBlock Grid.Column="1" Classes="secondary" FontSize="12" Width="26" TextAlignment="Right"
+                                           Text="{Binding Number}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                <Border Grid.Column="2" Width="80" Height="45" CornerRadius="6" ClipToBounds="True" Margin="10,0,0,0"
                                         Background="{StaticResource BackdropBrush}" VerticalAlignment="Center">
                                     <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}" />
                                 </Border>
-                                <TextBlock Grid.Column="2" Text="{Binding Name}" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="3" Text="{Binding Name}" VerticalAlignment="Center"
                                            Margin="14,0,0,0" TextTrimming="CharacterEllipsis"
                                            FontWeight="{Binding IsOnAir, Converter={x:Static conv:BoolToWeightConverter.Instance}}" />
-                                <Panel Grid.Column="3" Margin="12,0" VerticalAlignment="Center">
+                                <Panel Grid.Column="4" Margin="12,0" VerticalAlignment="Center">
                                     <Border Classes="chip" Padding="10,3" Background="{StaticResource DangerMutedBrush}" IsVisible="{Binding IsOnAir}">
                                         <TextBlock Text="On air" FontSize="12" Foreground="{StaticResource DangerBrush}" />
                                     </Border>
@@ -104,7 +106,7 @@
                                         <TextBlock Text="Next" FontSize="12" />
                                     </Border>
                                 </Panel>
-                                <Button Grid.Column="4" Classes="quiet" Padding="8" VerticalAlignment="Center"
+                                <Button Grid.Column="5" Classes="quiet" Padding="8" VerticalAlignment="Center"
                                         ToolTip.Tip="Exclude from its source; include it again on the setup page"
                                         IsVisible="{Binding !IsOnAir}"
                                         Command="{Binding $parent[ListBox].((vm:LiveViewModel)DataContext).RemoveCommand}"

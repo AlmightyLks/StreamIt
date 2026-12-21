@@ -141,9 +141,19 @@ public partial class SetupViewModel : ViewModelBase
         // A drag moves one row; moving just that one keeps the other rows, and the scroll, where they are.
         if (change is { Action: NotifyCollectionChangedAction.Move, NewItems: [VideoItemViewModel moved] }
             && VisibleVideos.IndexOf(moved) is >= 0 and var from)
+        {
             VisibleVideos.Move(from, Videos.Take(change.NewStartingIndex).Count(VisibleVideos.Contains));
+            StampNumbers();
+        }
         else
             ShowSearchResults();
+    }
+
+    /// <summary>Numbers the visible rows from 1, so each shows its place in the list.</summary>
+    private void StampNumbers()
+    {
+        for (var i = 0; i < VisibleVideos.Count; i++)
+            VisibleVideos[i].Number = i + 1;
     }
 
     /// <summary>The last saved setup, restored so the app opens ready to go live again.</summary>
@@ -1132,6 +1142,7 @@ public partial class SetupViewModel : ViewModelBase
     private void ShowSearchResults()
     {
         Filter(Videos, VisibleVideos, Search);
+        StampNumbers();
         OnPropertyChanged(nameof(PlaylistSummary));
     }
 
