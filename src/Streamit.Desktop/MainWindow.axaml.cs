@@ -79,6 +79,9 @@ public partial class MainWindow : Window
         vm.Setup.Twitch.Changed += (_, _) => SaveSettings();
         live.PropertyChanged += (_, args) =>
         {
+            if (args.PropertyName == nameof(LiveViewModel.IsStreaming))
+                AdjustLiveRow(live.IsStreaming);
+
             if (args.PropertyName is not nameof(LiveViewModel.Health))
                 return;
 
@@ -94,6 +97,22 @@ public partial class MainWindow : Window
                 });
             }
         };
+
+        AdjustLiveRow(live.IsStreaming);
+    }
+
+    /// <summary>
+    /// While streaming, the live section shares the left column with the sources and the splitter
+    /// between them resizes both; when not, it collapses to its header and the sources take the rest.
+    /// </summary>
+    private void AdjustLiveRow(bool isStreaming)
+    {
+        if (LeftColumn is null || LeftColumn.RowDefinitions.Count < 3)
+            return;
+
+        LeftColumn.RowDefinitions[0].Height = isStreaming
+            ? new GridLength(2, GridUnitType.Star)
+            : GridLength.Auto;
     }
 
     /// <summary>Saves the window size and the setup, so the next run starts from here.</summary>

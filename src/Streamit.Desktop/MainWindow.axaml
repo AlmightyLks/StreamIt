@@ -12,18 +12,18 @@
 
     <Grid ColumnDefinitions="*,360">
 
-        <!-- Left: Live section on top, queue below -->
-        <Grid Column="0" RowDefinitions="Auto,*">
+        <!-- Left: Live section on top, queue below. The splitter between them is dragged to
+             resize; when not streaming the live section collapses to its header. -->
+        <Grid Column="0" x:Name="LeftColumn" RowDefinitions="2*,Auto,*">
 
             <!-- Live section: collapsible when live, "Not live" expander when not -->
-            <Panel Grid.Row="0">
+            <Grid Grid.Row="0">
                 <!-- When live: LiveView in a collapsible Expander -->
                 <Expander IsVisible="{Binding Live.IsStreaming}"
-                          HorizontalAlignment="Stretch"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                           Background="{StaticResource SurfaceBrush}"
                           BorderBrush="{StaticResource StrokeBrush}"
                           BorderThickness="0,0,0,1"
-                          MaxHeight="580"
                           IsExpanded="True">
                     <Expander.Header>
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -37,17 +37,23 @@
                 <!-- When not live: the entire section is a collapsible Expander -->
                 <Expander IsVisible="{Binding !Live.IsStreaming}"
                           Header="Not live — Go live from the setup panel on the right"
-                          HorizontalAlignment="Stretch"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Top"
                           Background="{StaticResource SurfaceBrush}"
                           BorderBrush="{StaticResource StrokeBrush}"
                           BorderThickness="0,0,0,1">
                     <TextBlock Classes="secondary" Text="The stream's preview, now playing and stats appear here when you go live."
                                TextWrapping="Wrap" Margin="24,12" />
                 </Expander>
-            </Panel>
+            </Grid>
+
+            <!-- Drag to resize the live section against the sources below. -->
+            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Height="6"
+                          Background="{StaticResource StrokeBrush}"
+                          IsVisible="{Binding Live.IsStreaming}"
+                          ToolTip.Tip="Drag to resize the live section" />
 
             <!-- Queue -->
-            <views:SetupView Grid.Row="1" DataContext="{Binding Setup}" />
+            <views:SetupView Grid.Row="2" DataContext="{Binding Setup}" />
         </Grid>
 
         <!-- The destination and settings, always in view -->
