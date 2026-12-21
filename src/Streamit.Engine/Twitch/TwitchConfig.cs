@@ -15,7 +15,7 @@ public sealed record TwitchConfig
     /// <summary>The category for videos nothing else gives one; Always On when not given.</summary>
     public string? Category { get; init; }
 
-    /// <summary>Categories by folder, YouTube link or single video.</summary>
+    /// <summary>Categories by YouTube link or single video.</summary>
     public Dictionary<string, string>? Categories { get; init; }
 
     /// <summary>Whether a YouTube video's game picks its category. Default: yes.</summary>
@@ -48,22 +48,16 @@ public sealed record TwitchConfig
             fallback = await FindAsync(AlwaysOn);
         fallback ??= new TwitchCategory("", AlwaysOn); // Twitch always has Always On; an empty ID leaves the category as it is
 
-        Dictionary<string, TwitchCategory> bySource = [];
         Dictionary<string, TwitchCategory?> byVideo = [];
         foreach (var (key, name) in Categories ?? [])
         {
             if (string.Equals(name, Fallback, StringComparison.OrdinalIgnoreCase))
                 byVideo[key] = null;
             else if (await FindAsync(name) is { } category)
-            {
-                if (sources.FirstOrDefault(source => SameSource(source, key)) is { } source)
-                    bySource[source] = category; // Under the source's own spelling, which is what videos name
-                else
-                    byVideo[key] = category;
-            }
+                byVideo[key] = category;
         }
 
-        return (new TwitchCategories(fallback, bySource, byVideo), problems);
+        return (new TwitchCategories(fallback, byVideo), problems);
 
         async Task<TwitchCategory?> FindAsync(string name)
         {
@@ -77,11 +71,6 @@ public sealed record TwitchConfig
             return null;
         }
     }
-
-    // A folder may be written with a trailing slash, and on Windows in any case.
-    private static bool SameSource(string source, string key) =>
-        string.Equals(Path.TrimEndingDirectorySeparator(source), Path.TrimEndingDirectorySeparator(key),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     /// <summary>The settings the channel updater works from, with the categories <see cref="ResolveAsync"/> found.</summary>
     public TwitchSettings ToSettings(TwitchCategories categories) => new(Title, categories, YouTubeGames ?? true);

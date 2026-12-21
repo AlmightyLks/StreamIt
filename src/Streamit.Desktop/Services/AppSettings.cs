@@ -82,8 +82,7 @@ public sealed record AppSettings
 
 /// <summary>
 /// One saved source: its folder, or its YouTube link with how it plays and its title; whether it is
-/// ticked; the videos excluded from it; whether it updates by itself, which it does unless turned off;
-/// and the Twitch category its videos get, the fallback when null.
+/// ticked; the videos excluded from it; and whether it updates by itself, which it does unless turned off.
 /// </summary>
 public sealed record SavedSource(
     string? Folder,
@@ -93,8 +92,7 @@ public sealed record SavedSource(
     [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeMode>))] YouTubeMode? Mode = null,
     string? Title = null,
     [property: JsonConverter(typeof(JsonStringEnumConverter<YouTubeTabs>))] YouTubeTabs? Tabs = null,
-    bool? AutoUpdate = null,
-    TwitchCategory? TwitchCategory = null);
+    bool? AutoUpdate = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(AppSettings))]

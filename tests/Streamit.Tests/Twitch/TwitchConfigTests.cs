@@ -91,8 +91,7 @@ public sealed class TwitchConfigTests : IDisposable
         problems.ShouldBeEmpty();
         var resolved = categories.ShouldNotBeNull();
         resolved.Fallback.ShouldBe(new TwitchCategory("1", "Always On"));
-        resolved.BySource.ShouldBe(new Dictionary<string, TwitchCategory> { ["/elden"] = new("2", "Elden Ring") });
-        resolved.ByVideo.ShouldBe(new Dictionary<string, TwitchCategory?> { ["/elden/trailer.mp4"] = null });
+        resolved.ByVideo.ShouldBe(new Dictionary<string, TwitchCategory?> { ["/elden"] = new("2", "Elden Ring"), ["/elden/trailer.mp4"] = null });
     }
 
     [TestMethod]
@@ -104,20 +103,7 @@ public sealed class TwitchConfigTests : IDisposable
 
         var (categories, _) = await ResolveAsync(config, "/videos");
 
-        categories.BySource.ShouldBeEmpty();
         categories.ByVideo.ShouldBe(new Dictionary<string, TwitchCategory?> { ["/videos/boss.mp4"] = new("2", "Elden Ring") });
-    }
-
-    [TestMethod]
-    public async Task ResolveAsync_FolderWrittenWithATrailingSlash_IsKeptUnderTheSourcesOwnPath()
-    {
-        _http.Answer(HttpStatusCode.OK, Found("1", "Always On"))
-             .Answer(HttpStatusCode.OK, Found("2", "Elden Ring"));
-        var config = new TwitchConfig { Categories = new() { ["/elden/"] = "Elden Ring" } };
-
-        var (categories, _) = await ResolveAsync(config, "/elden");
-
-        categories.BySource.ShouldBe(new Dictionary<string, TwitchCategory> { ["/elden"] = new("2", "Elden Ring") });
     }
 
     [TestMethod]
@@ -126,12 +112,12 @@ public sealed class TwitchConfigTests : IDisposable
         _http.Answer(HttpStatusCode.OK, Found("1", "Always On"))
              .Answer(HttpStatusCode.OK, NoneFound)
              .Answer(HttpStatusCode.OK, """{"data":[{"id":"5","name":"Elden Ring"},{"id":"6","name":"Elden Ring Nightreign"}],"pagination":{}}""");
-        var config = new TwitchConfig { Categories = new() { ["/elden"] = "Eldenring" } };
+        var config = new TwitchConfig { Categories = new() { ["/videos/boss.mp4"] = "Eldenring" } };
 
-        var (categories, problems) = await ResolveAsync(config, "/elden");
+        var (categories, problems) = await ResolveAsync(config, "/videos");
 
         problems.ShouldBe(["Twitch has no category named \"Eldenring\"; closest: Elden Ring, Elden Ring Nightreign"]);
-        categories.ShouldNotBeNull().BySource.ShouldBeEmpty();
+        categories.ShouldNotBeNull().ByVideo.ShouldBeEmpty();
     }
 
     [TestMethod]
@@ -159,7 +145,7 @@ public sealed class TwitchConfigTests : IDisposable
     [TestMethod]
     public void ToSettings_CarriesTheTitleAndTheYouTubeSwitch()
     {
-        var categories = new TwitchCategories(new("1", "Always On"), new Dictionary<string, TwitchCategory>(), new Dictionary<string, TwitchCategory?>());
+        var categories = new TwitchCategories(new("1", "Always On"), new Dictionary<string, TwitchCategory?>());
 
         new TwitchConfig { Title = "{video}", YouTubeGames = false }.ToSettings(categories)
             .ShouldBe(new TwitchSettings("{video}", categories, UseYouTubeGames: false));

@@ -108,13 +108,12 @@ public partial class TwitchViewModel : ViewModelBase
     public Task<IReadOnlyList<TwitchCategory>> SearchAsync(string query, CancellationToken ct) =>
         Auth.CallAsync(signIn => Client.SearchCategoriesAsync(signIn.AccessToken, query, 10, ct), ct);
 
-    /// <summary>What the channel updater works from, with each source's category.</summary>
+    /// <summary>What the channel updater works from.</summary>
     public TwitchSettings Settings(IEnumerable<SourceViewModel> sources) => new(
         ChangeTitle ? TitleTemplate : null,
         ChangeCategory
             ? new TwitchCategories(
                 Fallback ?? new TwitchCategory("", TwitchConfig.AlwaysOn), // Without an ID the category is left as it is
-                sources.Where(source => source.TwitchCategory is not null).ToDictionary(source => source.Key, source => source.TwitchCategory!),
                 new Dictionary<string, TwitchCategory?>(VideoCategories))
             : null,
         UseYouTubeGames);

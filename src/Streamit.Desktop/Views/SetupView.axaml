@@ -49,12 +49,6 @@
                             </StackPanel>
                             <CheckBox Content="Auto-update" FontSize="12" MinWidth="0" Margin="8,0,0,0" IsChecked="{Binding AutoUpdate}"
                                       ToolTip.Tip="{Binding AutoUpdateTip}" />
-                            <Button Classes="quiet" Padding="6" VerticalAlignment="Center" ToolTip.Tip="The Twitch category this source's videos get"
-                                    IsVisible="{Binding $parent[ItemsControl].((vm:SetupViewModel)DataContext).ShowsCategories}"
-                                    Command="{Binding $parent[ItemsControl].((vm:SetupViewModel)DataContext).SetSourceCategoryCommand}"
-                                    CommandParameter="{Binding}">
-                                <TextBlock FontSize="12" Text="{Binding TwitchCategoryText}" VerticalAlignment="Center" />
-                            </Button>
                             <Button Classes="quiet" Padding="6" VerticalAlignment="Center" ToolTip.Tip="Look for new videos in this source now"
                                     IsEnabled="{Binding CanUpdate}"
                                     Command="{Binding $parent[ItemsControl].((vm:SetupViewModel)DataContext).UpdateSourceCommand}"
@@ -110,10 +104,6 @@
                             <ContextMenu IsVisible="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).ShowsCategories}">
                                 <MenuItem Header="Set Twitch category…"
                                           Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).SetVideoCategoryCommand}"
-                                          CommandParameter="{Binding}" />
-                                <MenuItem Header="Use the source's category"
-                                          IsEnabled="{Binding TwitchCategoryText, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                          Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).UseSourceCategoryCommand}"
                                           CommandParameter="{Binding}" />
                             </ContextMenu>
                         </Grid.ContextMenu>

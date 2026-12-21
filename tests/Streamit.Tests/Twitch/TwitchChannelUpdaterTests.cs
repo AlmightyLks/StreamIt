@@ -36,13 +36,12 @@ public sealed class TwitchChannelUpdaterTests : IAsyncDisposable
 
     private static TwitchSettings Settings => new("{video} | 24/7", new TwitchCategories(
         AlwaysOn,
-        new Dictionary<string, TwitchCategory> { ["/elden"] = EldenRing },
-        new Dictionary<string, TwitchCategory?>()));
+        new Dictionary<string, TwitchCategory?> { ["/elden/boss.mp4"] = EldenRing }));
 
     /// <summary>Whether each video described was asked for with its YouTube game.</summary>
     private readonly ConcurrentQueue<bool> _askedForGame = new();
 
-    // Videos in /elden are Elden Ring; "gta" is a YouTube video with a game; anything else has no category.
+    // "/elden/boss.mp4" has its own category; "gta" is a YouTube video with a game; anything else has no category.
     private Task<VideoInfo> Describe(string video, bool withGame, CancellationToken ct)
     {
         _askedForGame.Enqueue(withGame);
@@ -271,7 +270,7 @@ public sealed class TwitchChannelUpdaterTests : IAsyncDisposable
         _http.Answer(HttpStatusCode.OK, """{"data":[{"id":"1","name":"Always On"}],"pagination":{}}""").Answer(HttpStatusCode.NoContent);
         _updater.SettingsChanged(Settings with
         {
-            Categories = new TwitchCategories(new("", "Always On"), new Dictionary<string, TwitchCategory>(), new Dictionary<string, TwitchCategory?>()),
+            Categories = new TwitchCategories(new("", "Always On"), new Dictionary<string, TwitchCategory?>()),
         });
 
         _updater.OnAir("/other/intro.mp4");
@@ -286,7 +285,7 @@ public sealed class TwitchChannelUpdaterTests : IAsyncDisposable
         _http.Answer(HttpStatusCode.OK, """{"data":[],"pagination":{}}""").Answer(HttpStatusCode.NoContent);
         _updater.SettingsChanged(Settings with
         {
-            Categories = new TwitchCategories(new("", "Always On"), new Dictionary<string, TwitchCategory>(), new Dictionary<string, TwitchCategory?>()),
+            Categories = new TwitchCategories(new("", "Always On"), new Dictionary<string, TwitchCategory?>()),
         });
 
         _updater.OnAir("/other/intro.mp4");

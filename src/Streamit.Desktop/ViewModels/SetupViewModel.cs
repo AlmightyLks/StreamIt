@@ -204,10 +204,9 @@ public partial class SetupViewModel : ViewModelBase
             {
                 if (saved is { YouTube: { } url, Mode: { } mode })
                     tasks.Add(AddYouTubeSourceAsync(url, mode, saved.Title ?? url, saved.Enabled, saved.Excluded, save: false,
-                        tabs: saved.Tabs ?? YouTubeTabs.Videos, autoUpdate: saved.AutoUpdate ?? true, twitchCategory: saved.TwitchCategory));
+                        tabs: saved.Tabs ?? YouTubeTabs.Videos, autoUpdate: saved.AutoUpdate ?? true));
                 else if (saved.Folder is { } savedFolder)
-                    tasks.Add(AddSourceAsync(savedFolder, saved.Enabled, saved.Excluded, save: false, autoUpdate: saved.AutoUpdate ?? true,
-                        twitchCategory: saved.TwitchCategory));
+                    tasks.Add(AddSourceAsync(savedFolder, saved.Enabled, saved.Excluded, save: false, autoUpdate: saved.AutoUpdate ?? true));
             }
 
             if (settings.Sources is null && settings.Folder is { } folder && Directory.Exists(folder))
@@ -265,10 +264,8 @@ public partial class SetupViewModel : ViewModelBase
         {
             Destination = Destination.ToString(),
             Sources = [.. Sources.Select(source => source.IsYouTube
-                ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs, source.AutoUpdate,
-                    source.TwitchCategory)
-                : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded], AutoUpdate: source.AutoUpdate,
-                    TwitchCategory: source.TwitchCategory))],
+                ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs, source.AutoUpdate)
+                : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded], AutoUpdate: source.AutoUpdate))],
             SendUnchanged = unchanged,
             Resolution = resolution,
             CustomResolution = customResolution,
@@ -752,34 +749,12 @@ public partial class SetupViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task SetSourceCategoryAsync(SourceViewModel source)
-    {
-        if (PickCategory is not { } pick || await pick($"Twitch category for {source.Name}", true) is not { } choice)
-            return;
-
-        source.TwitchCategory = choice.Category;
-        Twitch.CategoriesChanged();
-        SourcesChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    [RelayCommand]
     private async Task SetVideoCategoryAsync(VideoItemViewModel video)
     {
         if (PickCategory is not { } pick || await pick($"Twitch category for {video.Name}", true) is not { } choice)
             return;
 
         Twitch.VideoCategories[video.Path] = choice.Category;
-        ShowCategory(video);
-        Twitch.CategoriesChanged();
-        SourcesChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    [RelayCommand]
-    private void UseSourceCategory(VideoItemViewModel video)
-    {
-        if (!Twitch.VideoCategories.Remove(video.Path))
-            return;
-
         ShowCategory(video);
         Twitch.CategoriesChanged();
         SourcesChanged?.Invoke(this, EventArgs.Empty);
@@ -864,17 +839,17 @@ public partial class SetupViewModel : ViewModelBase
     /// A folder already among the sources is left as it is.
     /// </summary>
     public Task AddSourceAsync(string folder, bool isEnabled = true, IEnumerable<string>? excluded = null, bool save = true,
-        bool autoUpdate = true, TwitchCategory? twitchCategory = null) =>
-        AddAsync(new SourceViewModel(folder, isEnabled, excluded) { AutoUpdate = autoUpdate, TwitchCategory = twitchCategory }, save);
+        bool autoUpdate = true) =>
+        AddAsync(new SourceViewModel(folder, isEnabled, excluded) { AutoUpdate = autoUpdate }, save);
 
     /// <summary>
     /// Adds a YouTube channel or playlist as a source, ticked unless saved otherwise. A downloaded one
     /// starts downloading what it doesn't have yet; a streamed one is read now and again later.
     /// </summary>
     public Task AddYouTubeSourceAsync(string url, YouTubeMode mode, string title, bool isEnabled = true, IEnumerable<string>? excluded = null,
-        bool save = true, YouTubeTabs tabs = YouTubeTabs.Videos, bool autoUpdate = true, TwitchCategory? twitchCategory = null) =>
+        bool save = true, YouTubeTabs tabs = YouTubeTabs.Videos, bool autoUpdate = true) =>
         AddAsync(new SourceViewModel(url, mode, title, FindYtDlp() ?? new YtDlp(), DiskUsage.YouTubeFolder, isEnabled, excluded, tabs)
-            { AutoUpdate = autoUpdate, TwitchCategory = twitchCategory }, save);
+            { AutoUpdate = autoUpdate }, save);
 
     /// <summary>
     /// Adds a source and watches it for new videos; one already among the sources is left as it is.

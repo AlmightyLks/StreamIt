@@ -15,13 +15,11 @@ public sealed record TwitchCategory(string Id, string Name);
 public sealed record VideoInfo(string Key, string Name, string? SourceKey, string? SourceName, string? YouTubeGame = null, DateTimeOffset? CreationDate = null);
 
 /// <summary>
-/// Which category each video streams under: its own, else the game YouTube lists for it, else its
-/// source's, else the fallback. A video can be set to the fallback on purpose: a null in
-/// <paramref name="ByVideo"/>.
+/// Which category each video streams under: its own, else the game YouTube lists for it, else the fallback.
+/// A video can be set to the fallback on purpose: a null in <paramref name="ByVideo"/>.
 /// </summary>
 public sealed record TwitchCategories(
     TwitchCategory Fallback,
-    IReadOnlyDictionary<string, TwitchCategory> BySource,
     IReadOnlyDictionary<string, TwitchCategory?> ByVideo)
 {
     /// <param name="youTubeGame">The Twitch category already found for the video's YouTube game, or null.</param>
@@ -30,8 +28,6 @@ public sealed record TwitchCategories(
         if (ByVideo.TryGetValue(video.Key, out var own))
             return own ?? Fallback;
 
-        return youTubeGame
-            ?? (video.SourceKey is { } source ? BySource.GetValueOrDefault(source) : null)
-            ?? Fallback;
+        return youTubeGame ?? Fallback;
     }
 }
