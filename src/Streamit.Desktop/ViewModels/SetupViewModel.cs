@@ -320,14 +320,19 @@ public partial class SetupViewModel : ViewModelBase
         if (path is null)
             return;
 
-        // A file with secrets carries a visible mark in its name, so it is never mistaken for a safe one.
-        if (options.IncludeSecrets)
+        // Exported files carry the streamit- prefix, and a file with secrets also carries -SECRETS,
+        // so it is never mistaken for a safe one.
         {
             var folder = Path.GetDirectoryName(path) ?? "";
             var name = Path.GetFileNameWithoutExtension(path);
             var extension = Path.GetExtension(path);
-            if (!name.EndsWith("-SECRETS", StringComparison.OrdinalIgnoreCase))
-                path = Path.Combine(folder, $"{name}-SECRETS{extension}");
+
+            if (!name.StartsWith("streamit-", StringComparison.OrdinalIgnoreCase))
+                name = $"streamit-{name}";
+            if (options.IncludeSecrets && !name.EndsWith("-SECRETS", StringComparison.OrdinalIgnoreCase))
+                name = $"{name}-SECRETS";
+
+            path = Path.Combine(folder, $"{name}{extension}");
         }
 
         try

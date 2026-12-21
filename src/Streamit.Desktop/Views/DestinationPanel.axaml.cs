@@ -64,7 +64,7 @@ public partial class DestinationPanel : UserControl
                 {
                     Title = "Export configuration",
                     DefaultExtension = "json",
-                    SuggestedFileName = $"{setup.ActiveProfileName}{(includeSecrets ? "-SECRETS" : "")}.json",
+                    SuggestedFileName = $"streamit-{setup.ActiveProfileName}{(includeSecrets ? "-SECRETS" : "")}.json",
                     FileTypeChoices = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }],
                 });
                 return file?.Path.LocalPath;
