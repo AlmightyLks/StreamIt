@@ -69,6 +69,15 @@ public sealed class StreamConfigTests : IDisposable
     }
 
     [TestMethod]
+    public void Load_UnresolvablePath_ThrowsInvalidDataException()
+    {
+        // A null byte in the path makes Path.GetFullPath throw ArgumentException,
+        // which the load wraps in InvalidDataException.
+        Should.Throw<InvalidDataException>(() => Load("""{ "folder": "videos\u0000invalid" }"""))
+            .Message.ShouldContain("Could not resolve paths");
+    }
+
+    [TestMethod]
     public void Load_ReadsWhatWasWritten()
     {
         var config = new StreamConfig { Destination = StreamPlatform.YouTube, Resolution = new(640, 360) };

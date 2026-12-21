@@ -93,7 +93,7 @@ public sealed class LivestreamTests
         var vfIndex = args.IndexOf("-vf");
         vfIndex.ShouldBeGreaterThanOrEqualTo(0);
         var filters = args[vfIndex + 1];
-        filters.ShouldContain("sendcmd=f=");
+        filters.ShouldContain("zmq=b=tcp");
         filters.ShouldContain("scale=w=1280:h=720");
         filters.ShouldContain("fps=30");
     }
@@ -108,7 +108,7 @@ public sealed class LivestreamTests
     }
 
     [TestMethod]
-    public void GetVideoArguments_WithResolution_UsesSendcmdForRuntimeChanges()
+    public void GetVideoArguments_WithResolution_UsesZmqForRuntimeChanges()
     {
         var livestream = CreateLivestream(videoBitrateKbps: 2500);
         livestream.Settings.Resolution = new VideoSize(1280, 720);
@@ -117,13 +117,13 @@ public sealed class LivestreamTests
         var vfIndex = args.IndexOf("-vf");
         vfIndex.ShouldBeGreaterThanOrEqualTo(0);
         var filters = args[vfIndex + 1];
-        filters.ShouldContain("sendcmd=f=");
+        filters.ShouldContain("zmq=b=tcp");
         filters.ShouldContain("scale=w=1280:h=720");
         filters.ShouldNotContain("pad=");
     }
 
     [TestMethod]
-    public void GetVideoArguments_WithoutResolution_NoSendcmd()
+    public void GetVideoArguments_WithoutResolution_NoZmq()
     {
         var livestream = CreateLivestream(videoBitrateKbps: 2500);
 
@@ -132,7 +132,7 @@ public sealed class LivestreamTests
         if (vfIndex >= 0)
         {
             var filters = args[vfIndex + 1];
-            filters.ShouldNotContain("sendcmd");
+            filters.ShouldNotContain("zmq");
         }
     }
 
@@ -179,6 +179,73 @@ public sealed class LivestreamTests
         livestream.Settings.VideoBitrateKbps = 1000;
 
         livestream.GetVideoArguments().ShouldContain("1000k");
+    }
+
+    [TestMethod]
+    public void RequestRestart_NotRunning_DoesNothing()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+
+        Should.NotThrow(() => livestream.RequestRestart());
+    }
+
+    [TestMethod]
+    public void SetVolume_NotRunning_DoesNothing()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+
+        Should.NotThrow(() => livestream.SetVolume(50));
+        livestream.Settings.VolumePercent.ShouldBe(50);
+    }
+
+    [TestMethod]
+    public void SetResolution_NotRunning_UpdatesSettingsWithoutSending()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+
+        Should.NotThrow(() => livestream.SetResolution(new VideoSize(1280, 720)));
+        livestream.Settings.Resolution.ShouldBe(new VideoSize(1280, 720));
+    }
+
+    [TestMethod]
+    [DataRow(1921, 1080)]
+    [DataRow(1920, 1081)]
+    [DataRow(641, 361)]
+    public void SetResolution_OddDimensions_Throws(int width, int height)
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+
+        Should.Throw<ArgumentException>(() => livestream.SetResolution(new VideoSize(width, height)))
+            .Message.ShouldContain("odd");
+    }
+
+    [TestMethod]
+    public void SetResolution_Null_ClearsResolution()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+        livestream.Settings.Resolution = new VideoSize(1280, 720);
+
+        Should.NotThrow(() => livestream.SetResolution(null));
+        livestream.Settings.Resolution.ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void SendZmqCommandCore_InvalidPort_SwallowsException()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+
+        // A negative port makes NetMQ's Connect throw ArgumentOutOfRangeException;
+        // the method swallows it, as it does for a sender that isn't bound yet.
+        Should.NotThrow(() => livestream.SendZmqCommandCore(-1, "volume volume 0.5"));
+    }
+
+    [TestMethod]
+    public void SendZmqCommandCore_UnboundPort_DoesNotThrow()
+    {
+        var livestream = CreateLivestream(videoBitrateKbps: 2500);
+
+        // Nothing listens on this port; TrySendFrame times out and returns false, no exception.
+        Should.NotThrow(() => livestream.SendZmqCommandCore(59999, "volume volume 0.5"));
     }
 
     private static Livestream CreateLivestream(int? videoBitrateKbps) => new()

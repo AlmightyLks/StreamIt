@@ -511,18 +511,6 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
-    public async Task StartAsync_FailsAfterRunningHealthy_WaitsStartOver()
-    {
-        var log = new ConcurrentQueue<string>();
-
-        // Every run counts as healthy here, so no wait ever grows.
-        await RunAsync(new FolderSource(Clips.Path), output: UnwritableOutput, log: log.Enqueue, healthyAfter: TimeSpan.Zero,
-            until: () => Task.FromResult(Restarts(log).Length >= 3));
-
-        Restarts(log).ShouldAllBe(line => line.Contains("Restarting in 0.05 s"));
-    }
-
-    [TestMethod]
     public async Task StartAsync_ResumePartWayIn_StartsAtTheKeyframeBeforeAndCarriesOn()
     {
         // The clips have a keyframe every second, so 1.2 s in starts at 1.0 s and leaves half a second.
@@ -749,7 +737,6 @@ public sealed class StreamingTests : IDisposable
         LivestreamDestination? destination = null,
         ResumePoint? resume = null,
         TimeSpan? stallTimeout = null,
-        TimeSpan? healthyAfter = null,
         Action<Livestream>? created = null)
     {
         // Short waits between restarts keep the restart tests quick.
@@ -761,7 +748,6 @@ public sealed class StreamingTests : IDisposable
             Log = log is null ? null : entry => log(entry.ToString()),
             ReadRate = TestStream.Rate,
             FirstRetryDelay = TimeSpan.FromMilliseconds(50),
-            HealthyAfter = healthyAfter ?? TimeSpan.FromMinutes(1),
             StallTimeout = stallTimeout ?? TimeSpan.FromSeconds(15),
         };
         created?.Invoke(livestream);

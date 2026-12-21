@@ -27,7 +27,7 @@ public sealed class TwitchConfigTests : IDisposable
     private Task<(TwitchCategories Categories, IReadOnlyList<string> Problems)> ResolveAsync(TwitchConfig config, params string[] sources)
     {
         var client = new TwitchClient(_http.Client(), "client-1");
-        return config.ResolveAsync(new TwitchAuth(client, _store), client, sources, TestContext.CancellationToken);
+        return config.ResolveAsync(new TwitchAuth(client, _store), client, TestContext.CancellationToken);
     }
 
     private static string Found(string id, string name) => $$$"""{"data":[{"id":"{{{id}}}","name":"{{{name}}}"}],"pagination":{}}""";
