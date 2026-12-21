@@ -45,9 +45,9 @@
         <Grid Grid.Row="1" Margin="24" ColumnDefinitions="3*,2*" ColumnSpacing="24">
 
             <!-- What is on air, and what comes after it -->
-            <Grid RowDefinitions="Auto,Auto,*" RowSpacing="14">
+            <Grid RowDefinitions="2*,Auto,*" RowSpacing="14">
                 <Border CornerRadius="12" ClipToBounds="True" Background="{StaticResource BackdropBrush}"
-                        BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1" Height="220">
+                        BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1" MinHeight="200">
                     <Panel>
                         <Image Source="{Binding Preview}" Stretch="Uniform" />
                         <TextBlock Classes="secondary" Text="The preview starts when the stream does."
