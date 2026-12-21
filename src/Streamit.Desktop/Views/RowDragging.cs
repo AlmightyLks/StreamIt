@@ -227,8 +227,11 @@ internal static class RowDragging
             if (speed is 0)
                 return;
 
+            // Scroll only; no Follow here. Calling Follow after every scroll tick hit-tests and
+            // rearranges, and the collection change re-realizes virtualized rows — at 60 ticks a
+            // second that feedback loop makes the rows flicker. The pointer's own Moved events
+            // call Follow, so the drop target still tracks the row under the pointer.
             scroller.Offset = scroller.Offset.WithY(Math.Clamp(scroller.Offset.Y + speed / 3, 0, scroller.ScrollBarMaximum.Y));
-            Follow();
         }
 
         /// <summary>The row's slide, which every row gets once.</summary>
