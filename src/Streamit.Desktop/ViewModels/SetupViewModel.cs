@@ -225,12 +225,37 @@ public partial class SetupViewModel : ViewModelBase
                 tasks.Add(AddSourceAsync(folder));
 
             await Task.WhenAll(tasks);
+            RestoreCopies();
         }
         finally
         {
             _loadingSaved = false;
             LoadingChanged();
         }
+    }
+
+    /// <summary>
+    /// Remembers the converted copies already on disk, so a cancelled or earlier run's conversion
+    /// is picked up without converting again. Called after sources load and when converting ahead
+    /// is turned on.
+    /// </summary>
+    private void RestoreCopies()
+    {
+        if (!ConvertAhead || Videos.Count is 0)
+            return;
+
+        var prepareFolder = PrepareFolder();
+        var copies = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var video in Videos)
+        {
+            var output = PreparedPath(prepareFolder, video);
+            if (File.Exists(output))
+                copies[video.Path] = output;
+        }
+
+        _copies = copies;
+        OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionPending));
     }
 
     private bool _loadingSaved;
@@ -558,6 +583,8 @@ public partial class SetupViewModel : ViewModelBase
 
     partial void OnConvertAheadChanged(bool value)
     {
+        if (value)
+            RestoreCopies();
         OnPropertyChanged(nameof(AllConverted));
         OnPropertyChanged(nameof(ConversionPending));
     }
