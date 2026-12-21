@@ -365,7 +365,7 @@ public sealed class StreamingTests : IDisposable
     }
 
     [TestMethod]
-    public async Task StartAsync_SenderFails_RestartsWithGrowingWaits()
+    public async Task StartAsync_SenderFails_RestartsWithFixedWaits()
     {
         var log = new ConcurrentQueue<string>();
 
@@ -375,7 +375,7 @@ public sealed class StreamingTests : IDisposable
         log.ShouldContain(line => line.StartsWith("Sender: ") && line.Contains("missing folder"));
         Restarts(log).ShouldAllBe(line => line.StartsWith("The sender ffmpeg exited with code "));
         Restarts(log).Take(5).Select(line => line[(line.IndexOf("Restarting in ", StringComparison.Ordinal) + 14)..line.IndexOf(" s", line.IndexOf("Restarting in ", StringComparison.Ordinal), StringComparison.Ordinal)])
-            .ShouldBe(["0.05", "0.1", "0.2", "0.2", "0.2"], "Waits double from the first, up to the longest");
+            .ShouldBe(["0.05", "0.05", "0.05", "0.05", "0.05"], "Waits are fixed, not exponential");
     }
 
     [TestMethod]
@@ -629,7 +629,6 @@ public sealed class StreamingTests : IDisposable
             Log = log is null ? null : entry => log(entry.ToString()),
             ReadRate = TestStream.Rate,
             FirstRetryDelay = TimeSpan.FromMilliseconds(50),
-            MaxRetryDelay = TimeSpan.FromMilliseconds(200),
             HealthyAfter = healthyAfter ?? TimeSpan.FromMinutes(1),
             StallTimeout = stallTimeout ?? TimeSpan.FromSeconds(15),
         };
