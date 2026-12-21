@@ -342,6 +342,12 @@ public partial class SetupViewModel : ViewModelBase
                 _keychain,
                 TwitchSignInStore ?? new TwitchKeychainStore(_keychain),
                 options.IncludeSecrets);
+
+            // Content paths inside the export's folder become relative, so the file stays
+            // usable when moved to another machine with the same folder layout.
+            var exportDir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            export = ConfigExporter.RelativizePaths(export, exportDir);
+
             ConfigExporter.Write(export, path);
             Status = $"Exported to {path}.";
         }
@@ -368,6 +374,10 @@ public partial class SetupViewModel : ViewModelBase
         try
         {
             var settings = ConfigExporter.Read(path);
+
+            // Relative content paths resolve against the folder the file was read from.
+            var importDir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            settings = ConfigExporter.ResolvePaths(settings, importDir);
 
             if (Confirm is { } confirm
                 && !await confirm($"Replace the configuration \"{ActiveProfileName}\" with the one from {System.IO.Path.GetFileName(path)}?", "Import", true))
