@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+    <File Path="ROADMAP.md" />
+  </Folder>
+  <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/ci.yml" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/StreamIt.Cli/StreamIt.Cli.csproj" />
+    <Project Path="src/StreamIt.Desktop/StreamIt.Desktop.csproj" />
+    <Project Path="src/StreamIt.Engine/StreamIt.Engine.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/StreamIt.Tests/StreamIt.Tests.csproj" />
+  </Folder>
+</Solution>

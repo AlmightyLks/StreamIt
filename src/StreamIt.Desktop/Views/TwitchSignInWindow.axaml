@@ -1,0 +1,38 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:StreamIt.Desktop.ViewModels"
+        x:Class="StreamIt.Desktop.Views.TwitchSignInWindow"
+        x:DataType="vm:TwitchSignInViewModel"
+        Title="Sign in to Twitch"
+        Width="440" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BackdropBrush}"
+        ShowInTaskbar="False">
+
+    <StackPanel Margin="28" Spacing="18">
+        <TextBlock Classes="h2" Text="Sign in to Twitch" />
+
+        <ProgressBar IsIndeterminate="True" Height="4" CornerRadius="2"
+                     IsVisible="{Binding IsWaiting}" />
+
+        <!-- The code, entered on Twitch's own page; this window closes once it is. -->
+        <StackPanel Spacing="14" IsVisible="{Binding HasCode}">
+            <TextBlock TextWrapping="Wrap" Text="{Binding Address, StringFormat='Go to {0} and enter this code:'}" />
+            <SelectableTextBlock Text="{Binding Code}" FontSize="34" FontWeight="SemiBold" LetterSpacing="4"
+                                 HorizontalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+                <Button Classes="outline compact" Content="Copy code" Click="CopyCode" />
+                <Button Classes="accent compact" Content="Open Twitch" Click="OpenTwitch" />
+            </StackPanel>
+            <TextBlock Classes="secondary" TextWrapping="Wrap"
+                       Text="StreamIt only asks to change your stream's title and category." />
+        </StackPanel>
+
+        <TextBlock Classes="status" Text="{Binding Problem}" TextWrapping="Wrap"
+                   IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+        <Button Classes="outline" Content="Cancel" Click="Cancel" HorizontalAlignment="Right" MinWidth="110" MinHeight="40"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+    </StackPanel>
+</Window>

@@ -1,0 +1,227 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:StreamIt.Desktop.ViewModels"
+             xmlns:conv="using:StreamIt.Desktop.Converters"
+             xmlns:views="using:StreamIt.Desktop.Views"
+             x:Class="StreamIt.Desktop.Views.SetupView"
+             x:DataType="vm:SetupViewModel">
+
+    <UserControl.Resources>
+        <StreamGeometry x:Key="CrossIcon">M6.4,5 L12,10.6 L17.6,5 L19,6.4 L13.4,12 L19,17.6 L17.6,19 L12,13.4 L6.4,19 L5,17.6 L10.6,12 L5,6.4 Z</StreamGeometry>
+        <StreamGeometry x:Key="ResumeIcon">M13,3 A9,9 0 0 0 4,12 L1,12 L4.9,15.9 L4.97,16.04 L9,12 L6,12 A7,7 0 1 1 8.05,16.95 L6.63,18.37 A9,9 0 1 0 13,3 Z M12,8 L12,13 L16.28,15.54 L17,14.33 L13.5,12.25 L13.5,8 Z</StreamGeometry>
+        <StreamGeometry x:Key="UpdateIcon">M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z</StreamGeometry>
+        <StreamGeometry x:Key="SearchIcon">F0 M10,3 A7,7 0 1 0 14.2,15.6 L19.3,20.7 L20.7,19.3 L15.6,14.2 A7,7 0 0 0 10,3 Z M10,5 A5,5 0 1 1 10,15 A5,5 0 1 1 10,5 Z</StreamGeometry>
+    </UserControl.Resources>
+
+    <!-- The playlist and its sources on the left; where and how to stream on the right, with Go live
+         always in view. -->
+    <Grid Margin="28,24" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="14">
+        <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <TextBlock Classes="h1" FontSize="22" Text="Sources" />
+                <TextBlock Classes="secondary" Text="{Binding PlaylistSummary}" VerticalAlignment="Bottom" Margin="0,0,0,3" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Classes="outline" Content="Add YouTube…" Click="AddYouTube" />
+                <Button Classes="outline" Content="Add folder…" Click="AddFolders" />
+            </StackPanel>
+        </Grid>
+
+        <!-- The saved sources: ticked ones fill the playlist. -->
+        <ItemsControl Grid.Row="1" ItemsSource="{Binding Sources}" IsVisible="{Binding HasSources}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel ItemSpacing="8" LineSpacing="8" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:SourceViewModel">
+                    <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1"
+                            CornerRadius="10" Padding="10,4,4,4" ToolTip.Tip="{Binding Where}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <CheckBox IsChecked="{Binding IsEnabled}" MinWidth="0" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Arc Classes="spinner" Width="10" Height="10" StrokeThickness="1.5" IsVisible="{Binding IsUpdating}" />
+                                    <TextBlock Classes="secondary" FontSize="12" Text="{Binding Summary}" />
+                                </StackPanel>
+                            </StackPanel>
+                            <CheckBox Content="Auto-update" FontSize="12" MinWidth="0" Margin="8,0,0,0" IsChecked="{Binding AutoUpdate}"
+                                      ToolTip.Tip="{Binding AutoUpdateTip}" />
+                            <Button Classes="quiet" Padding="6" VerticalAlignment="Center" ToolTip.Tip="Look for new videos in this source now"
+                                    IsEnabled="{Binding CanUpdate}"
+                                    Command="{Binding $parent[ItemsControl].((vm:SetupViewModel)DataContext).UpdateSourceCommand}"
+                                    CommandParameter="{Binding}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <PathIcon Width="12" Height="12" Data="{StaticResource UpdateIcon}" />
+                                    <TextBlock FontSize="12" Text="Update now" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Classes="quiet" Padding="6" VerticalAlignment="Center" ToolTip.Tip="Remove this source"
+                                    Command="{Binding $parent[ItemsControl].((vm:SetupViewModel)DataContext).RemoveSourceCommand}"
+                                    CommandParameter="{Binding}">
+                                <PathIcon Width="12" Height="12" Data="{StaticResource CrossIcon}" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <StackPanel Grid.Row="2" Spacing="14">
+            <!-- Where the next stream picks up: the video the last one left off in. -->
+            <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1"
+                    CornerRadius="10" Padding="12,8" IsVisible="{Binding CanResume}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <PathIcon Width="16" Height="16" Foreground="{StaticResource AccentBrush}" Data="{StaticResource ResumeIcon}" />
+                    <TextBlock Grid.Column="1" Text="{Binding ResumeText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <CheckBox Grid.Column="2" Content="Resume" IsChecked="{Binding Resume}"
+                              ToolTip.Tip="Pick up where the last stream left off; untick to start from the top" />
+                </Grid>
+            </Border>
+
+            <TextBox Text="{Binding Search}" PlaceholderText="Search the queue" IsVisible="{Binding HasVideos}">
+                <TextBox.InnerLeftContent>
+                    <PathIcon Width="14" Height="14" Margin="12,0,0,0" Foreground="{StaticResource TextSecondaryBrush}" Data="{StaticResource SearchIcon}" />
+                </TextBox.InnerLeftContent>
+            </TextBox>
+        </StackPanel>
+
+        <!-- Virtualized: only the rows on screen are built, so a huge folder scrolls. Rows are
+             dragged by anywhere but their button to reorder them, also while searching. -->
+        <ListBox Grid.Row="3" x:Name="PlaylistList" Classes="playlist" ItemsSource="{Binding VisibleVideos}"
+                 IsVisible="{Binding HasVideos}">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:VideoItemViewModel">
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" Background="Transparent">
+                        <Grid.ContextMenu>
+                            <ContextMenu IsVisible="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).ShowsCategories}">
+                                <MenuItem Header="Set Twitch category…"
+                                          Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).SetVideoCategoryCommand}"
+                                          CommandParameter="{Binding}" />
+                            </ContextMenu>
+                        </Grid.ContextMenu>
+                        <PathIcon Classes="grip" VerticalAlignment="Center" Cursor="SizeAll" />
+                        <TextBlock Grid.Column="1" Classes="secondary" FontSize="12" Width="26" TextAlignment="Right"
+                                   Text="{Binding Number}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <Border Grid.Column="2" Width="96" Height="54" CornerRadius="8" ClipToBounds="True"
+                                Background="{StaticResource BackdropBrush}" VerticalAlignment="Center" Margin="10,0,0,0">
+                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}" />
+                        </Border>
+                        <StackPanel Grid.Column="3" Margin="14,0,0,0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Classes="secondary" FontSize="12" Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Classes="secondary" FontSize="12" Text="{Binding TwitchCategoryText}" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.IsVisible>
+                                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                            <Binding Path="$parent[ListBox].((vm:SetupViewModel)DataContext).ShowsCategories" />
+                                            <Binding Path="TwitchCategoryText" Converter="{x:Static ObjectConverters.IsNotNull}" />
+                                        </MultiBinding>
+                                    </TextBlock.IsVisible>
+                                </TextBlock>
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock Grid.Column="4" Classes="secondary" Text="{Binding StateText}" Margin="14,0" VerticalAlignment="Center" />
+                        <Button Grid.Column="5" Classes="quiet" Padding="8" VerticalAlignment="Center"
+                                ToolTip.Tip="Exclude from the queue; it can be included again below"
+                                Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).ExcludeVideoCommand}"
+                                CommandParameter="{Binding}">
+                            <PathIcon Width="12" Height="12" Data="{StaticResource CrossIcon}" />
+                        </Button>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- Empty while the sources are still being read: says so, rather than asking for videos. -->
+        <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrokeBrush}"
+                BorderThickness="1" CornerRadius="12" IsVisible="{Binding ShowsLoading}">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14">
+                <Arc Classes="spinner" Width="32" Height="32" StrokeThickness="3" HorizontalAlignment="Center" />
+                <TextBlock Classes="h2" Text="Reading your sources…" HorizontalAlignment="Center" />
+                <TextBlock Classes="secondary" TextAlignment="Center" MaxWidth="340"
+                           Text="A YouTube channel takes a moment to list; its videos show up here once it has been read." />
+            </StackPanel>
+        </Border>
+
+        <!-- Empty: an invitation to add a folder, which takes a drop anywhere on the page. -->
+        <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrokeBrush}"
+                BorderThickness="1" CornerRadius="12" IsVisible="{Binding ShowsEmptyHint}">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                <TextBlock Classes="h2" Text="Add your videos" HorizontalAlignment="Center" />
+                <TextBlock Classes="secondary" TextAlignment="Center" MaxWidth="340"
+                           Text="Add a folder or a YouTube channel, or drop folders and videos here. Sources are saved, and new videos in them are found by themselves." />
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,6,0,0">
+                    <Button Classes="accent" Content="Add folder…" Click="AddFolders" />
+                    <Button Classes="outline" Content="Add YouTube…" Click="AddYouTube" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="4" Spacing="10">
+        <!-- What the last streams played, newest first, and how far each got. -->
+        <Expander Classes="excluded" HorizontalAlignment="Stretch" IsVisible="{Binding HasRecentlyPlayed}"
+                  Header="{Binding RecentlyPlayedSummary}">
+            <ListBox Classes="playlist" ItemsSource="{Binding RecentlyPlayed}" MaxHeight="220">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PlayedItemViewModel">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border Width="64" Height="36" CornerRadius="6" ClipToBounds="True"
+                                    Background="{StaticResource BackdropBrush}" VerticalAlignment="Center">
+                                <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Classes="secondary" FontSize="12" Text="{Binding Detail}" />
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Expander>
+
+        <!-- Videos left out of their source, to find and include again. -->
+        <Expander Classes="excluded" HorizontalAlignment="Stretch" IsVisible="{Binding HasExcluded}"
+                  Header="{Binding ExcludedSummary}">
+            <Grid RowDefinitions="Auto,Auto" RowSpacing="10">
+                <TextBox Text="{Binding ExcludedSearch}" PlaceholderText="Search the excluded videos">
+                    <TextBox.InnerLeftContent>
+                        <PathIcon Width="14" Height="14" Margin="12,0,0,0" Foreground="{StaticResource TextSecondaryBrush}" Data="{StaticResource SearchIcon}" />
+                    </TextBox.InnerLeftContent>
+                </TextBox>
+                <ListBox Grid.Row="1" Classes="playlist" ItemsSource="{Binding VisibleExcluded}" MaxHeight="220">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:VideoItemViewModel">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <Border Width="64" Height="36" CornerRadius="6" ClipToBounds="True" Opacity="0.6"
+                                        Background="{StaticResource BackdropBrush}" VerticalAlignment="Center">
+                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <TextBlock Classes="secondary" FontSize="12" Text="{Binding SourceName}" />
+                                </StackPanel>
+                                <Button Grid.Column="2" Classes="outline" Content="Include" VerticalAlignment="Center"
+                                        Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).IncludeVideoCommand}"
+                                        CommandParameter="{Binding}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </Expander>
+        </StackPanel>
+    </Grid>
+</UserControl>

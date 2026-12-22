@@ -55,11 +55,11 @@ jobs:
       #   run: brew install ffmpeg
 
       - name: Build
-        run: dotnet build Streamit.slnx
+        run: dotnet build StreamIt.slnx
 
       - name: Test
         run: >-
-          dotnet test --solution Streamit.slnx --no-build
+          dotnet test --solution StreamIt.slnx --no-build
           --coverage --coverage-settings tests/coverage.config
           --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
 
@@ -77,7 +77,7 @@ jobs:
           hits = {}
           for c in root.iter("class"):
               filename = c.get("filename", "")
-              if "Streamit.Engine" not in filename:
+              if "StreamIt.Engine" not in filename:
                   continue
               for l in c.iter("line"):
                   key = f"{filename}:{l.get('number')}"
@@ -92,10 +92,10 @@ jobs:
               sys.exit(1)
 
       - name: Publish CLI (Native AOT)
-        run: dotnet publish src/Streamit.Cli --configuration Release --runtime ${{ matrix.rid }} --output publish/cli
+        run: dotnet publish src/StreamIt.Cli --configuration Release --runtime ${{ matrix.rid }} --output publish/cli
 
       - name: Publish desktop app (Native AOT)
-        run: dotnet publish src/Streamit.Desktop --configuration Release --runtime ${{ matrix.rid }} --output publish/desktop
+        run: dotnet publish src/StreamIt.Desktop --configuration Release --runtime ${{ matrix.rid }} --output publish/desktop
 
       - name: Upload coverage
         if: runner.os == 'Linux'
@@ -139,7 +139,7 @@ jobs:
           hits = {}
           for c in root.iter("class"):
               filename = c.get("filename", "")
-              if "Streamit.Engine" not in filename:
+              if "StreamIt.Engine" not in filename:
                   continue
               for l in c.iter("line"):
                   key = f"{filename}:{l.get('number')}"

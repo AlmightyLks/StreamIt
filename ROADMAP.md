@@ -1,6 +1,6 @@
-# Streamit roadmap
+# StreamIt roadmap
 
-Streamit loops a pool of videos as a 24/7 stream on Twitch or YouTube, without the streamer dealing with encoder settings. It comes as a desktop app (GUI) and a server command (`streamit`, CLI) that share one engine.
+StreamIt loops a pool of videos as a 24/7 stream on Twitch or YouTube, without the streamer dealing with encoder settings. It comes as a desktop app (GUI) and a server command (`streamit`, CLI) that share one engine.
 
 Everything we write is C#, published with Native AOT and full trimming. `ffmpeg` and `ffprobe` do the video work as separate programs.
 
@@ -8,9 +8,9 @@ Everything we write is C#, published with Native AOT and full trimming. `ffmpeg`
 
 ## Milestone 0: Project setup
 
-- [x] Solution with `Streamit.Engine`, `Streamit.Cli` and `Streamit.Desktop`
+- [x] Solution with `StreamIt.Engine`, `StreamIt.Cli` and `StreamIt.Desktop`
 - [x] Empty CLI and desktop app publish with AOT without warnings on Linux
-- [x] `Streamit.Tests` with MSTest, Shouldly and code coverage (100% of engine lines)
+- [x] `StreamIt.Tests` with MSTest, Shouldly and code coverage (100% of engine lines)
 - [x] Fast test suite, so it can run on every change (about 6 seconds for all tests). Keep it this fast as tests are added.
   - Streaming tests run at 8x speed, through an internal read rate that only tests change; the app always streams at 1x
   - Tests stop as soon as the output has what they check, not after a fixed time, with a 30-second cap so a broken stream fails instead of hanging
@@ -88,7 +88,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - A wrong stream key is retried too: it looks the same as a temporary outage on the platform's side
 - [x] Observability of stream quality, read live while streaming
   - Packets dropped, bitrate, frame rate and resolution of what is actually sent
-  - CPU and RAM use of Streamit and its `ffmpeg` processes
+  - CPU and RAM use of StreamIt and its `ffmpeg` processes
   - Read from `ffmpeg`'s progress output and the system, so the numbers are what leaves the machine, not the settings
   - Resolution is the set output size when processing, or the first video's own probed size when sending unchanged
   - Exposed as `Livestream.GetStatistics()`, for the CLI's `status` (Milestone 3) and the desktop app's live view (Milestone 4)
@@ -101,7 +101,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 **Done when:** the stream survives a dropped network connection.
 
-`ffmpeg` processes are tied to Streamit only through pipes, so they exit with it however it stops, even when it is killed hard (checked by hand on Linux).
+`ffmpeg` processes are tied to StreamIt only through pipes, so they exit with it however it stops, even when it is killed hard (checked by hand on Linux).
 
 ## Milestone 3: Server CLI
 
@@ -175,7 +175,7 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 ## Milestone 5: Twitch title and category
 
-- [x] Sign in to Twitch, so Streamit can change the stream's details
+- [x] Sign in to Twitch, so StreamIt can change the stream's details
   - The `channel:manage:broadcast` permission, which covers the title and category, asked for with a code entered on twitch.tv/activate
   - The sign-in is kept like the stream key: in the system keychain on the desktop, in a file only its user can read on a server (`streamit twitch login`)
 - [x] Automatic stream title, changed as each video comes on air
@@ -236,4 +236,4 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 
 ## Not in the first release
 
-Everything under Later, plus chat bots, live takeover, multistreaming and hosting Streamit for others.
+Everything under Later, plus chat bots, live takeover, multistreaming and hosting StreamIt for others.

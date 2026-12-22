@@ -1,0 +1,18 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="StreamIt.Desktop.Views.ConfirmWindow"
+        Title="StreamIt"
+        Width="440" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BackdropBrush}"
+        ShowInTaskbar="False">
+
+    <StackPanel Margin="32" Spacing="20">
+        <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="15" LineHeight="24" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+            <Button Classes="outline" Content="Back" Click="Cancel" MinWidth="110" MinHeight="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+            <Button x:Name="OkButton" Click="Ok" MinWidth="110" MinHeight="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+        </StackPanel>
+    </StackPanel>
+</Window>
