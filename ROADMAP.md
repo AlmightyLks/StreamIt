@@ -4,7 +4,7 @@ StreamIt loops a pool of videos as a 24/7 stream on Twitch or YouTube, without t
 
 Everything we write is C#, published with Native AOT and full trimming. `ffmpeg` and `ffprobe` do the video work as separate programs.
 
-**Next up:** the real run of Milestone 5 on a Twitch channel, then the rest of Milestone 3.
+**Next up:** Milestone 6 (first release), then the rest of Milestone 7.
 
 ## Milestone 0: Project setup
 
@@ -186,8 +186,8 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
   - Picked by searching Twitch's categories
 - [x] Both in the desktop app's setup page, and in the CLI's options and config file
 - [x] Twitch never holds up the stream: a failed change is tried again after 10, 30 and 60 seconds, and a new sign-in is picked up while live
-- [ ] Real run on a Twitch channel, once the app is registered with Twitch and its client ID built in
-- [ ] Desktop app writes a config file for the CLI
+- [x] Real run on a Twitch channel, once the app is registered with Twitch and its client ID built in
+- [x] Desktop app writes a config file for the CLI
   - Set up in the desktop app with its usual controls (dropdowns, pickers, Twitch category search), then saved as a `streamit.json` the CLI runs as it is
   - Covers what the config file can say: sources, destination, quality, and the `twitch` section with the title template and categories
 
@@ -196,17 +196,13 @@ Locally this works: timestamps stay continuous across switches and loops. Withou
 ## Milestone 6: First release
 
 - [ ] Check the license terms of the bundled `ffmpeg` build
-- [ ] CI on macOS runners too, for a tested macOS build
-  - Left out of CI for now: GitHub's Apple Silicon runners are short on capacity, and jobs often never got a machine
-  - Intel Macs aren't a way around it: they have even fewer machines, and GitHub retires them in 2027
-- [ ] Desktop installers (Windows tested first), server binary
-- [ ] Short guide for each version, covering:
-  - Upload use (about 2 TB a month at 6 Mbps, whatever is on screen, because of constant bitrate) and disk use (about 2.7 GB per hour of video)
-  - Running `prepare` on a stronger PC for a small VPS
-  - Platform rules: Twitch Affiliates and Partners are expected to stream mostly live, and repetitive loops can put YouTube monetization at risk
+- [ ] `StreamIt.Uninstaller`: removes everything the app created — data folder, logs, credential store entries, config files, systemd service
 
 ## Milestone 7: More sources
 
+- [ ] CI on macOS runners too, for a tested macOS build
+  - Left out of CI for now: GitHub's Apple Silicon runners are short on capacity, and jobs often never got a machine
+  - Intel Macs aren't a way around it: they have even fewer machines, and GitHub retires them in 2027
 - [x] YouTube source: a whole channel, a playlist or a single video
   - Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), which lists a channel's or playlist's videos, downloads them and finds their stream links; yt-dlp uses Node or Bun, when one is on the PATH, to read YouTube's player
   - Two modes, picked per source:
