@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Streamit.Desktop.Views.ExportDialogWindow"
+        Title="Export"
+        Width="460" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BackdropBrush}"
+        ShowInTaskbar="False">
+
+    <StackPanel Margin="32" Spacing="20">
+        <TextBlock TextWrapping="Wrap" FontSize="15" LineHeight="24"
+                   Text="Export the current configuration as a JSON file. The stream key and Twitch sign-in token are left out unless you include them." />
+        <StackPanel Spacing="6">
+            <CheckBox x:Name="SecretsBox" Content="Include stream key and Twitch sign-in token" />
+            <TextBlock Classes="bad" FontSize="12" TextWrapping="Wrap" LineHeight="18"
+                       Text="Warning: these secrets must never be shared or left on disk. Anyone with them can log into your Twitch account and hijack your stream. Use them only to swiftly move the configuration to another machine, such as a server running the CLI, then delete the file."
+                       IsVisible="{Binding #SecretsBox.IsChecked}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+            <Button Classes="outline" Content="Cancel" Click="Cancel" MinWidth="110" MinHeight="40"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+            <Button Classes="accent compact" Content="Export" Click="Ok" MinWidth="110" MinHeight="40"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" IsDefault="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

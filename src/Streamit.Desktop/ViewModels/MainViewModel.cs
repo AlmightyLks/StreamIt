@@ -19,7 +19,7 @@ public partial class MainViewModel : ViewModelBase
     private static readonly string LogFolder = DiskUsage.LogsFolder;
 
     private readonly Keychain _keychain = new();
-    private readonly ILogger _log;
+    private ILogger _log = Serilog.Core.Logger.None;
     private CancellationTokenSource? _streamCancellation;
     private CancellationTokenSource? _statusClear;
     private Task? _streamTask;
@@ -29,10 +29,22 @@ public partial class MainViewModel : ViewModelBase
 
     public MainViewModel(AppSettings? settings = null)
     {
-        Directory.CreateDirectory(LogFolder);
-        _log = CreateLog();
+        // The named profiles, and the Twitch sign-in store for exports that include secrets.
+        var profileStore = ProfileStore.Load();
+        var twitchStore = new TwitchKeychainStore(_keychain);
 
-        Setup = new SetupViewModel(_keychain, settings);
+        Setup = new SetupViewModel(_keychain, settings)
+        {
+            Profiles = profileStore,
+            TwitchSignInStore = twitchStore,
+        };
+        Setup.LoadProfiles();
+        SetLoggingEnabled(Setup.LoggingEnabled);
+        Setup.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(SetupViewModel.LoggingEnabled))
+                SetLoggingEnabled(Setup.LoggingEnabled);
+        };
         Live.Setup = Setup;
         Setup.GoLiveRequested += (_, request) => _ = GoLiveAsync(request);
         Setup.CanClearPrepared = () => !IsLive;
@@ -100,12 +112,18 @@ public partial class MainViewModel : ViewModelBase
         };
 
         // The live queue follows the sources: new videos join it, and excluding works from either page.
-        // A stream of converted copies doesn't take new originals, which would need converting first.
+        // A stream of converted copies takes the copies once they are converted in the background.
         Setup.VideosFound += (_, videos) =>
         {
             if (IsLive && !_streamingCopies)
                 foreach (var video in videos)
                     Live.Add(video);
+        };
+        Setup.VideosConverted += (_, copies) =>
+        {
+            if (IsLive && _streamingCopies)
+                foreach (var (_, copy) in copies)
+                    Live.Add(copy);
         };
         Setup.VideoExcluded += (_, video) => Live.RemoveFromQueue(video);
         Live.ExcludeRequested += (_, video) => Setup.ExcludeVideo(video);
@@ -259,14 +277,30 @@ public partial class MainViewModel : ViewModelBase
     private static string Redact(string text, string key) =>
         key.Length is 0 ? text : text.Replace(key, "****", StringComparison.Ordinal);
 
+    /// <summary>Turns file logging on or off, swapping the logger; the old one is disposed.</summary>
+    private void SetLoggingEnabled(bool enabled)
+    {
+        var previous = _log;
+        if (enabled)
+        {
+            Directory.CreateDirectory(LogFolder);
+            _log = CreateLog();
+        }
+        else
+        {
+            _log = Serilog.Core.Logger.None;
+        }
+        (previous as IDisposable)?.Dispose();
+    }
+
     private static ILogger CreateLog() => new LoggerConfiguration()
         .WriteTo.File(
             Path.Combine(LogFolder, "streamit-desktop-.log"),
             outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} {Level:u3} {Message:lj}{NewLine}",
             formatProvider: CultureInfo.InvariantCulture,
             rollingInterval: RollingInterval.Day,
-            rollOnFileSizeLimit: true,
-            fileSizeLimitBytes: 10 * 1024 * 1024,
-            retainedFileCountLimit: 14)
+            fileSizeLimitBytes: 1024 * 1024 * 1024,
+            rollOnFileSizeLimit: false,
+            retainedFileCountLimit: 7)
         .CreateLogger();
 }

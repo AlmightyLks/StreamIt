@@ -150,7 +150,7 @@ public sealed record StreamConfig
             $"{bad} is not a web link; give YouTube channels, playlists and videos as their https:// links.",
         { YouTubeMode: { } mode } when !Enum.IsDefined(mode) => "The YouTube mode must be download or stream.",
         { PrepareFolder: not null, YouTubeMode: Streamit.Engine.YouTube.YouTubeMode.Stream, YouTube.Length: > 0 } =>
-            "Videos streamed straight from YouTube can't be converted ahead; download them instead, or leave out the prepare folder.",
+            "Videos streamed straight from YouTube can't be processed ahead; download them instead, or leave out the prepare folder.",
         { Destination: { } platform } when !Enum.IsDefined(platform) => "The destination must be local, youtube or twitch.",
         { Port: < 1 or > 65535 } => "The port must be from 1 to 65535.",
         { Bitrate: <= 0 } => "The bitrate must be greater than 0.",
@@ -180,7 +180,7 @@ public sealed record StreamConfig
     /// </summary>
     public static string? GetPrepareFolderProblem(string? folder, string? prepareFolder) =>
         folder is { } f && prepareFolder is { } p && p.Length > 0 && (Holds(f, p) || Holds(p, f))
-            ? "The prepare folder must not hold the video folder or be inside it, or converted videos would be converted again."
+            ? "The prepare folder must not hold the video folder or be inside it, or processed videos would be processed again."
             : null;
 
     /// <summary>Whether <paramref name="outer"/> is <paramref name="inner"/> or holds it.</summary>

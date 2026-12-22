@@ -99,7 +99,7 @@
             </ListBox.ItemsPanel>
             <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:VideoItemViewModel">
-                    <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Background="Transparent">
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" Background="Transparent">
                         <Grid.ContextMenu>
                             <ContextMenu IsVisible="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).ShowsCategories}">
                                 <MenuItem Header="Set Twitch category…"
@@ -108,11 +108,13 @@
                             </ContextMenu>
                         </Grid.ContextMenu>
                         <PathIcon Classes="grip" VerticalAlignment="Center" Cursor="SizeAll" />
-                        <Border Grid.Column="1" Width="96" Height="54" CornerRadius="8" ClipToBounds="True"
+                        <TextBlock Grid.Column="1" Classes="secondary" FontSize="12" Width="26" TextAlignment="Right"
+                                   Text="{Binding Number}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <Border Grid.Column="2" Width="96" Height="54" CornerRadius="8" ClipToBounds="True"
                                 Background="{StaticResource BackdropBrush}" VerticalAlignment="Center" Margin="10,0,0,0">
                             <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}" />
                         </Border>
-                        <StackPanel Grid.Column="2" Margin="14,0,0,0" VerticalAlignment="Center" Spacing="2">
+                        <StackPanel Grid.Column="3" Margin="14,0,0,0" VerticalAlignment="Center" Spacing="2">
                             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Classes="secondary" FontSize="12" Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" />
@@ -126,8 +128,8 @@
                                 </TextBlock>
                             </StackPanel>
                         </StackPanel>
-                        <TextBlock Grid.Column="3" Classes="secondary" Text="{Binding StateText}" Margin="14,0" VerticalAlignment="Center" />
-                        <Button Grid.Column="4" Classes="quiet" Padding="8" VerticalAlignment="Center"
+                        <TextBlock Grid.Column="4" Classes="secondary" Text="{Binding StateText}" Margin="14,0" VerticalAlignment="Center" />
+                        <Button Grid.Column="5" Classes="quiet" Padding="8" VerticalAlignment="Center"
                                 ToolTip.Tip="Exclude from the queue; it can be included again below"
                                 Command="{Binding $parent[ListBox].((vm:SetupViewModel)DataContext).ExcludeVideoCommand}"
                                 CommandParameter="{Binding}">

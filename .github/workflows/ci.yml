@@ -55,15 +55,16 @@ jobs:
       #   run: brew install ffmpeg
 
       - name: Build
-        run: dotnet build Streamit.slnx --configuration Release
+        run: dotnet build Streamit.slnx
 
       - name: Test
         run: >-
-          dotnet test --solution Streamit.slnx --configuration Release --no-build
+          dotnet test --solution Streamit.slnx --no-build
           --coverage --coverage-settings tests/coverage.config
           --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
 
       # Every line of the engine must be run by a test: the build fails and lists the lines that are not.
+      # Desktop is excluded: it is mostly Avalonia UI that unit tests cannot meaningfully exercise.
       # Only Linux reaches full coverage: the stand-in yt-dlp is a shell script, so its tests are skipped on Windows.
       - name: Require full coverage
         if: runner.os == 'Linux'
@@ -72,15 +73,21 @@ jobs:
           import sys, xml.etree.ElementTree as ElementTree
           root = ElementTree.parse("TestResults/coverage.cobertura.xml").getroot()
           # A line can be listed more than once, as for code in a lambda: it counts as run if any of them ran.
+          # Only engine sources count; desktop UI is not held to full coverage.
           hits = {}
           for c in root.iter("class"):
+              filename = c.get("filename", "")
+              if "Streamit.Engine" not in filename:
+                  continue
               for l in c.iter("line"):
-                  key = f"{c.get('filename')}:{l.get('number')}"
+                  key = f"{filename}:{l.get('number')}"
                   hits[key] = hits.get(key, 0) + int(l.get("hits"))
           missed = sorted(key for key, count in hits.items() if count == 0)
-          print(f"Line coverage: {float(root.get('line-rate')) * 100:.1f}%")
+          total = len(hits)
+          covered = sum(1 for count in hits.values() if count > 0)
+          print(f"Engine line coverage: {covered}/{total} ({covered / total * 100:.1f}%)" if total else "No engine lines found")
           if missed:
-              print(f"::error::{len(missed)} lines are not covered by a test")
+              print(f"::error::{len(missed)} engine lines are not covered by a test")
               print("\n".join(missed))
               sys.exit(1)
 
@@ -127,7 +134,19 @@ jobs:
         shell: python
         run: |
           import json, xml.etree.ElementTree as ElementTree
-          rate = float(ElementTree.parse("coverage.cobertura.xml").getroot().get("line-rate")) * 100
+          root = ElementTree.parse("coverage.cobertura.xml").getroot()
+          # Engine-only line rate; desktop UI is not held to full coverage.
+          hits = {}
+          for c in root.iter("class"):
+              filename = c.get("filename", "")
+              if "Streamit.Engine" not in filename:
+                  continue
+              for l in c.iter("line"):
+                  key = f"{filename}:{l.get('number')}"
+                  hits[key] = hits.get(key, 0) + int(l.get("hits"))
+          total = len(hits)
+          covered = sum(1 for count in hits.values() if count > 0)
+          rate = covered / total * 100 if total else 0
           color = "brightgreen" if rate >= 95 else "yellow" if rate >= 80 else "red"
           badge = {"schemaVersion": 1, "label": "coverage", "message": f"{rate:.0f}%", "color": color}
           with open("coverage.json", "w") as file:

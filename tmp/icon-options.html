@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Export Icon Options (Fill-based)</title>
+    <style>
+        body {
+            background: #151519;
+            color: #e0e0e0;
+            font-family: system-ui, sans-serif;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 40px;
+            padding: 40px;
+            justify-content: center;
+        }
+        .option {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+            padding: 24px;
+            background: #1e1e24;
+            border: 1px solid #2a2a32;
+            border-radius: 12px;
+            min-width: 200px;
+        }
+        .icon-large {
+            width: 96px;
+            height: 96px;
+            fill: #9d6bff;
+        }
+        .icon-small {
+            width: 16px;
+            height: 16px;
+            fill: #9d6bff;
+        }
+        .icon-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 16px;
+            background: #252530;
+            border-radius: 8px;
+        }
+        .label {
+            font-size: 18px;
+            font-weight: 600;
+        }
+        .desc {
+            font-size: 13px;
+            color: #9d9ab0;
+            text-align: center;
+            max-width: 180px;
+        }
+        .broken {
+            border-color: #ff6b6b;
+        }
+        .broken .label::after {
+            content: " (broken)";
+            color: #ff6b6b;
+            font-size: 14px;
+        }
+        svg { display: block; }
+    </style>
+</head>
+<body>
+    <div class="option broken">
+        <svg class="icon-large" viewBox="0 0 24 24"><path d="M12,3 L12,15 M7,10 L12,15 L17,10 M4,19 L20,19"/></svg>
+        <div class="icon-row">
+            <svg class="icon-small" viewBox="0 0 24 24"><path d="M12,3 L12,15 M7,10 L12,15 L17,10 M4,19 L20,19"/></svg>
+            <span>Export</span>
+        </div>
+        <div class="label">Current</div>
+        <div class="desc">Stroke path filled by PathIcon — renders as almost nothing</div>
+    </div>
+
+    <div class="option">
+        <svg class="icon-large" viewBox="0 0 24 24"><path d="M12,3 L5,10 L9,10 L9,16 L15,16 L15,10 L19,10 Z M5,18 L19,18 L19,20 L5,20 Z"/></svg>
+        <div class="icon-row">
+            <svg class="icon-small" viewBox="0 0 24 24"><path d="M12,3 L5,10 L9,10 L9,16 L15,16 L15,10 L19,10 Z M5,18 L19,18 L19,20 L5,20 Z"/></svg>
+            <span>Export</span>
+        </div>
+        <div class="label">A — Upload</div>
+        <div class="desc">Filled upward arrow with base bar. Material Design upload icon</div>
+    </div>
+
+    <div class="option">
+        <svg class="icon-large" viewBox="0 0 24 24"><path d="M14,3 L14,5 L17.59,5 L7.76,14.83 L9.17,16.24 L19,6.41 L19,10 L21,10 L21,3 Z M5,5 L5,19 L19,19 L19,12 L21,12 L21,19 C21,20.1 20.1,21 19,21 L5,21 C3.89,21 3,20.1 3,19 L3,5 C3,3.9 3.89,3 5,3 L12,3 L12,5 Z"/></svg>
+        <div class="icon-row">
+            <svg class="icon-small" viewBox="0 0 24 24"><path d="M14,3 L14,5 L17.59,5 L7.76,14.83 L9.17,16.24 L19,6.41 L19,10 L21,10 L21,3 Z M5,5 L5,19 L19,19 L19,12 L21,12 L21,19 C21,20.1 20.1,21 19,21 L5,21 C3.89,21 3,20.1 3,19 L3,5 C3,3.9 3.89,3 5,3 L12,3 L12,5 Z"/></svg>
+            <span>Export</span>
+        </div>
+        <div class="label">B — External</div>
+        <div class="desc">Filled box with diagonal arrow. Material Design open_in_new</div>
+    </div>
+
+    <div class="option">
+        <svg class="icon-large" viewBox="0 0 24 24"><path d="M18,16.08 C17.24,16.08 16.56,16.38 16.04,16.85 L8.91,12.7 C8.96,12.5 9,12.3 9,12 C9,11.7 8.96,11.5 8.91,11.3 L15.96,7.19 C16.5,7.69 17.21,8 18,8 C19.66,8 21,6.66 21,5 C21,3.34 19.66,2 18,2 C16.34,2 15,3.34 15,5 C15,5.3 15.04,5.5 15.09,5.7 L8.04,9.81 C7.5,9.31 6.79,9 6,9 C4.34,9 3,10.34 3,12 C3,13.66 4.34,15 6,15 C6.79,15 7.5,14.69 8.04,14.19 L15.16,18.35 C15.11,18.55 15.08,18.74 15.08,18.95 C15.08,20.61 16.43,21.95 18.08,21.95 C19.74,21.95 21.08,20.6 21.08,18.95 C21.08,17.3 19.74,16.08 18,16.08 Z"/></svg>
+        <div class="icon-row">
+            <svg class="icon-small" viewBox="0 0 24 24"><path d="M18,16.08 C17.24,16.08 16.56,16.38 16.04,16.85 L8.91,12.7 C8.96,12.5 9,12.3 9,12 C9,11.7 8.96,11.5 8.91,11.3 L15.96,7.19 C16.5,7.69 17.21,8 18,8 C19.66,8 21,6.66 21,5 C21,3.34 19.66,2 18,2 C16.34,2 15,3.34 15,5 C15,5.3 15.04,5.5 15.09,5.7 L8.04,9.81 C7.5,9.31 6.79,9 6,9 C4.34,9 3,10.34 3,12 C3,13.66 4.34,15 6,15 C6.79,15 7.5,14.69 8.04,14.19 L15.16,18.35 C15.11,18.55 15.08,18.74 15.08,18.95 C15.08,20.61 16.43,21.95 18.08,21.95 C19.74,21.95 21.08,20.6 21.08,18.95 C21.08,17.3 19.74,16.08 18,16.08 Z"/></svg>
+            <span>Export</span>
+        </div>
+        <div class="label">C — Share</div>
+        <div class="desc">Filled connected dots. Material Design share icon</div>
+    </div>
+</body>
+</html>

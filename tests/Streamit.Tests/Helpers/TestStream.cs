@@ -16,7 +16,7 @@ internal static class TestStream
     private static readonly TimeSpan GiveUpAfter = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Streams until <paramref name="isDone"/> holds, checked every 100 ms, or until the stream ends by itself
+    /// Streams until <paramref name="isDone"/> holds, checked every 50 ms, or until the stream ends by itself
     /// when there is no condition. Gives up after 30 seconds, so a broken stream fails its assertions instead of hanging.
     /// </summary>
     public static async Task RunUntilAsync(Livestream livestream, Func<Task<bool>>? isDone, CancellationToken ct, ResumePoint? resume = null)
@@ -28,7 +28,7 @@ internal static class TestStream
         if (isDone is not null)
         {
             while (!streaming.IsCompleted && !cts.IsCancellationRequested && !await isDone())
-                await Task.WhenAny(streaming, Task.Delay(100, ct));
+                await Task.WhenAny(streaming, Task.Delay(50, ct));
 
             await cts.CancelAsync();
         }

@@ -162,6 +162,7 @@ internal static class RowDragging
 
             _ghost = null;
             _dragged = null;
+            _pressed = null;
         }
 
         /// <summary>
@@ -200,10 +201,24 @@ internal static class RowDragging
                 Fade(row, row.DataContext == _dragged ? GapOpacity : 1);
         }
 
-        /// <summary>Scrolls the list while the pointer is near its top or bottom, faster the closer it is.</summary>
+        /// <summary>Scrolls the list while the pointer is near its top or bottom, faster the closer it is.
+        /// Above or below the list, the scroll is left alone. Without a drag in progress, the timer
+        /// stops itself: a drag that ended without Drop (pointer released outside the window, say)
+        /// must not leave the list scrolling on its own.</summary>
         private void ScrollNearEdge()
         {
+            if (_dragged is null)
+            {
+                _scroller.Stop();
+                return;
+            }
+
             if (_list.Scroll is not ScrollViewer scroller)
+                return;
+
+            // The pointer can leave the list mid-drag (over the live section, say); only its
+            // position inside the list counts for scrolling.
+            if (_pointer.Y < 0 || _pointer.Y > _list.Bounds.Height)
                 return;
 
             var speed = _pointer.Y < ScrollZone ? -(ScrollZone - _pointer.Y)
@@ -212,8 +227,11 @@ internal static class RowDragging
             if (speed is 0)
                 return;
 
+            // Scroll only; no Follow here. Calling Follow after every scroll tick hit-tests and
+            // rearranges, and the collection change re-realizes virtualized rows — at 60 ticks a
+            // second that feedback loop makes the rows flicker. The pointer's own Moved events
+            // call Follow, so the drop target still tracks the row under the pointer.
             scroller.Offset = scroller.Offset.WithY(Math.Clamp(scroller.Offset.Y + speed / 3, 0, scroller.ScrollBarMaximum.Y));
-            Follow();
         }
 
         /// <summary>The row's slide, which every row gets once.</summary>

@@ -97,6 +97,23 @@ public sealed class ConvertTests
     }
 
     [TestMethod]
+    public async Task ConvertAsync_FailedConversionWithExistingPartial_DeletesThePartial()
+    {
+        // A partial file from an earlier interrupted run must be cleaned up when this run fails too.
+        var input = _folder.PathTo("not a video.mp4");
+        await File.WriteAllTextAsync(input, "hello", TestContext.CancellationToken);
+        var output = _folder.PathTo("out.mp4");
+        var partial = output + ".part";
+        await File.WriteAllTextAsync(partial, "leftover", TestContext.CancellationToken);
+
+        await Should.ThrowAsync<InvalidOperationException>(() =>
+            VideoConvert.ConvertAsync(input, output, Profile, TestContext.CancellationToken));
+
+        File.Exists(partial).ShouldBeFalse();
+        File.Exists(output).ShouldBeFalse();
+    }
+
+    [TestMethod]
     public async Task PrepareAsync_Folder_ConvertsEveryVideoKeepingTheStructure()
     {
         Directory.CreateDirectory(_folder.PathTo("videos/sub"));

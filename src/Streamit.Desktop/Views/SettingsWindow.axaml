@@ -1,0 +1,64 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Streamit.Desktop.ViewModels"
+        x:Class="Streamit.Desktop.Views.SettingsWindow"
+        x:DataType="vm:SetupViewModel"
+        Title="Settings"
+        Width="500" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BackdropBrush}"
+        ShowInTaskbar="False">
+
+    <StackPanel Margin="28" Spacing="16">
+
+        <!-- Processing folder: changeable, with actions. -->
+        <Border Classes="tile" Padding="16">
+            <StackPanel Spacing="10">
+                <TextBlock Classes="label" Text="Processing folder" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <TextBlock Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Text="{Binding ProcessedFolder}" />
+                    <Button Grid.Column="1" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                            ToolTip.Tip="Open in file manager"
+                            Command="{Binding OpenProcessedFolderCommand}">
+                        <PathIcon Width="14" Height="14"
+                                  Data="M10,4 L2,4 C0.9,4 0,4.9 0,6 L0,18 C0,19.1 0.9,20 2,20 L22,20 C23.1,20 24,19.1 24,18 L24,8 C24,6.9 23.1,6 22,6 L12,6 Z" />
+                    </Button>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="outline compact" Content="Change…"
+                            Command="{Binding PickProcessedFolderCommand}" />
+                    <Button Classes="quiet compact" Content="Reset"
+                            Command="{Binding ResetProcessedFolderCommand}"
+                            IsVisible="{Binding !IsDefaultProcessedFolder}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Logs folder: fixed path, with an on/off toggle. -->
+        <Border Classes="tile" Padding="16">
+            <StackPanel Spacing="10">
+                <TextBlock Classes="label" Text="Logs folder" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <TextBlock Classes="secondary" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Text="{Binding LogsFolder}" />
+                    <Button Grid.Column="1" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                            ToolTip.Tip="Open in file manager"
+                            Command="{Binding OpenLogsFolderCommand}">
+                        <PathIcon Width="14" Height="14"
+                                  Data="M10,4 L2,4 C0.9,4 0,4.9 0,6 L0,18 C0,19.1 0.9,20 2,20 L22,20 C23.1,20 24,19.1 24,18 L24,8 C24,6.9 23.1,6 22,6 L12,6 Z" />
+                    </Button>
+                </Grid>
+                <CheckBox Content="Write log files" IsChecked="{Binding LoggingEnabled}" />
+                <TextBlock Classes="secondary" FontSize="12" TextWrapping="Wrap"
+                           Text="Off by default. When on, logs are written to the folder above." />
+            </StackPanel>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12" Margin="0,4,0,0">
+            <Button Classes="outline" Content="Close" Click="Close" MinWidth="110" MinHeight="40"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+        </StackPanel>
+    </StackPanel>
+</Window>

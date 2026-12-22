@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -72,6 +73,7 @@ public partial class SetupViewModel : ViewModelBase
     private Dictionary<string, string> _copies = new(StringComparer.Ordinal);
     private CancellationTokenSource? _savingKey;
     private CancellationTokenSource? _converting;
+    private readonly SemaphoreSlim _convertLock = new(1, 1);
     private bool _applying;
 
     public SetupViewModel(Keychain keychain, AppSettings? settings = null)
@@ -101,6 +103,309 @@ public partial class SetupViewModel : ViewModelBase
         Thumbnails.CacheChanged += () => Dispatcher.UIThread.Post(DebounceStorageRefresh);
 
         _ = RefreshStorageAsync();
+    }
+
+    // ----------------------------------------------------------------
+    // Configuration profiles: named setups to switch between and export
+    // ----------------------------------------------------------------
+
+    /// <summary>The store of named profiles; set by the app once at start-up.</summary>
+    public ProfileStore? Profiles { get; set; }
+
+    /// <summary>The profile names, for the picker.</summary>
+    public ObservableCollection<string> ProfileNames { get; } = [];
+
+    /// <summary>The name of the profile in use now.</summary>
+    [ObservableProperty]
+    private string _activeProfileName = "Default";
+
+    /// <summary>Asks for a profile name, with an optional current value; null when cancelled. Wired up by the view.</summary>
+    public Func<string, string?, Task<string?>>? PromptForName { get; set; }
+
+    /// <summary>Asks where to save an export; null when cancelled. Wired up by the view.
+    /// The argument is whether the export includes secrets, for the suggested file name.</summary>
+    public Func<bool, Task<string?>>? PickSaveFile { get; set; }
+
+    /// <summary>Asks which file to import; null when cancelled. Wired up by the view.</summary>
+    public Func<Task<string?>>? PickOpenFile { get; set; }
+
+    /// <summary>
+    /// Shows the export dialog with the secrets checkbox; null when cancelled. Wired up by the view.
+    /// </summary>
+    public Func<Task<ExportOptions?>>? ShowExportDialog { get; set; }
+
+    /// <summary>The Twitch sign-in store, for reading the token when an export includes secrets.</summary>
+    public ITwitchSignInStore? TwitchSignInStore { get; set; }
+
+    /// <summary>Loads the profile list into the picker and selects the active one.</summary>
+    public void LoadProfiles()
+    {
+        if (Profiles is not { } store)
+            return;
+        ProfileNames.Clear();
+        foreach (var profile in store.Profiles)
+            ProfileNames.Add(profile.Name);
+        ActiveProfileName = store.ActiveProfile;
+    }
+
+    /// <summary>Saves the current setup into the active profile and to disk.</summary>
+    public void SaveActiveProfile()
+    {
+        if (Profiles is not { } store)
+            return;
+        store.Upsert(new ConfigProfile(ActiveProfileName, Capture()));
+        store.SetActive(ActiveProfileName);
+        store.Save();
+    }
+
+    /// <summary>
+    /// Switches to another profile: the current setup is saved into the one in use, then the
+    /// chosen one's settings replace it. The sources are rebuilt from the new profile.
+    /// </summary>
+    public void SwitchToProfile(string name)
+    {
+        if (IsLive || Profiles is not { } store || name == ActiveProfileName || store.Find(name) is not { } profile)
+            return;
+
+        SaveActiveProfile();
+        ResetForProfile();
+        ActiveProfileName = name;
+        store.SetActive(name);
+        store.Save();
+        Apply(profile.Settings);
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Clears the setup so another profile's settings can take their place.</summary>
+    private void ResetForProfile()
+    {
+        foreach (var source in Sources.ToList())
+            source.Dispose();
+        Sources.Clear();
+        Videos.Clear();
+        VisibleVideos.Clear();
+        ExcludedVideos.Clear();
+        VisibleExcluded.Clear();
+        _untickedVideos.Clear();
+        _copies = new(StringComparer.Ordinal);
+        Search = "";
+        ExcludedSearch = "";
+        Status = null;
+        OnPropertyChanged(nameof(HasSources));
+        OnPropertyChanged(nameof(HasVideos));
+        OnPropertyChanged(nameof(HasExcluded));
+        LoadingChanged();
+    }
+
+    /// <summary>Creates a new profile with the current setup, and switches to it.</summary>
+    [RelayCommand]
+    private async Task NewProfileAsync()
+    {
+        if (IsLive || Profiles is not { } store || PromptForName is not { } prompt)
+            return;
+        var name = await prompt("Name the new configuration", null);
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        name = name.Trim();
+        if (store.Find(name) is not null)
+        {
+            Status = $"A configuration named \"{name}\" exists already.";
+            return;
+        }
+
+        SaveActiveProfile();
+        store.Upsert(new ConfigProfile(name, Capture()));
+        store.SetActive(name);
+        store.Save();
+        ProfileNames.Add(name);
+        ActiveProfileName = name;
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Creates a copy of the current profile under a new name, and switches to it.</summary>
+    [RelayCommand]
+    private async Task CloneProfileAsync()
+    {
+        if (IsLive || Profiles is not { } store || PromptForName is not { } prompt)
+            return;
+
+        var name = await prompt("Name the cloned configuration", $"{ActiveProfileName} copy");
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        name = name.Trim();
+        if (store.Find(name) is not null)
+        {
+            Status = $"A configuration named \"{name}\" exists already.";
+            return;
+        }
+
+        SaveActiveProfile();
+        if (store.Find(ActiveProfileName) is not { } current)
+            return;
+
+        store.Upsert(new ConfigProfile(name, current.Settings));
+        store.SetActive(name);
+        store.Save();
+        ProfileNames.Add(name);
+        ActiveProfileName = name;
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Renames the active profile.</summary>
+    [RelayCommand]
+    private async Task RenameProfileAsync()
+    {
+        if (IsLive || Profiles is not { } store || PromptForName is not { } prompt)
+            return;
+        var name = await prompt("Rename the configuration", ActiveProfileName);
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        name = name.Trim();
+        if (name == ActiveProfileName)
+            return;
+        if (!store.Rename(ActiveProfileName, name))
+        {
+            Status = $"A configuration named \"{name}\" exists already.";
+            return;
+        }
+
+        var index = ProfileNames.IndexOf(ActiveProfileName);
+        ProfileNames[index] = name;
+        ActiveProfileName = name;
+        store.Save();
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Deletes the active profile, switching to the first one left.</summary>
+    [RelayCommand]
+    private async Task DeleteProfileAsync()
+    {
+        if (IsLive || Profiles is not { } store || Confirm is not { } confirm)
+            return;
+        if (store.Profiles.Count <= 1)
+        {
+            Status = "The last configuration can't be deleted.";
+            return;
+        }
+        if (!await confirm($"Delete the configuration \"{ActiveProfileName}\"?", "Delete", true))
+            return;
+
+        var old = ActiveProfileName;
+        store.Remove(old);
+        ProfileNames.Remove(old);
+        var next = store.Profiles[0];
+        store.SetActive(next.Name);
+        store.Save();
+        ResetForProfile();
+        ActiveProfileName = next.Name;
+        Apply(next.Settings);
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Exports the current setup as a JSON file. Secrets (the stream key and Twitch sign-in) are
+    /// left out unless the user explicitly asks to include them, after a clear warning.
+    /// </summary>
+    [RelayCommand]
+    private async Task ExportProfileAsync()
+    {
+        if (ShowExportDialog is not { } showDialog || PickSaveFile is not { } pickFile)
+            return;
+
+        var options = await showDialog();
+        if (options is null)
+            return;
+
+        var path = await pickFile(options.IncludeSecrets);
+        if (path is null)
+            return;
+
+        // Exported files carry the streamit- prefix, and a file with secrets also carries -SECRETS,
+        // so it is never mistaken for a safe one.
+        {
+            var folder = Path.GetDirectoryName(path) ?? "";
+            var name = Path.GetFileNameWithoutExtension(path);
+            var extension = Path.GetExtension(path);
+
+            if (!name.StartsWith("streamit-", StringComparison.OrdinalIgnoreCase))
+                name = $"streamit-{name}";
+            if (options.IncludeSecrets && !name.EndsWith("-SECRETS", StringComparison.OrdinalIgnoreCase))
+                name = $"{name}-SECRETS";
+
+            path = Path.Combine(folder, $"{name}{extension}");
+        }
+
+        try
+        {
+            var export = await ConfigExporter.CreateAsync(
+                Capture(),
+                _keychain,
+                TwitchSignInStore ?? new TwitchKeychainStore(_keychain),
+                options.IncludeSecrets);
+
+            // Content paths inside the export's folder become relative, so the file stays
+            // usable when moved to another machine with the same folder layout.
+            var exportDir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            export = ConfigExporter.RelativizePaths(export, exportDir);
+
+            ConfigExporter.Write(export, path);
+            Status = $"Exported to {path}.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Could not export: {e.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Imports a configuration from a JSON file into the current profile, replacing its settings.
+    /// When the file carries secrets, asks before storing them in the credential store.
+    /// </summary>
+    [RelayCommand]
+    private async Task ImportProfileAsync()
+    {
+        if (IsLive || PickOpenFile is not { } pickFile)
+            return;
+
+        var path = await pickFile();
+        if (path is null)
+            return;
+
+        try
+        {
+            var settings = ConfigExporter.Read(path);
+
+            // Relative content paths resolve against the folder the file was read from.
+            var importDir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            settings = ConfigExporter.ResolvePaths(settings, importDir);
+
+            if (Confirm is { } confirm
+                && !await confirm($"Replace the configuration \"{ActiveProfileName}\" with the one from {System.IO.Path.GetFileName(path)}?", "Import", true))
+                return;
+
+            // Secrets in the file go into the credential store only when the user agrees.
+            if (settings.Secrets is { } secrets && Confirm is { } confirmSecrets
+                && await confirmSecrets("This file contains a stream key and Twitch sign-in. Store them in your credential store?", "Store secrets", true))
+            {
+                if (secrets.StreamKey is { } key && settings.Destination is { } destination)
+                    await _keychain.SetAsync(destination, key);
+                if (secrets.TwitchSignIn is { } signIn && TwitchSignInStore is { } store)
+                    await store.SaveAsync(signIn, CancellationToken.None);
+            }
+
+            // The imported secrets must not linger in the applied settings.
+            settings = settings with { Secrets = null };
+
+            ResetForProfile();
+            Apply(settings);
+            SaveActiveProfile();
+            SourcesChanged?.Invoke(this, EventArgs.Empty);
+            Status = $"Imported from {System.IO.Path.GetFileName(path)}.";
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Status = $"Could not import: {e.Message}";
+        }
     }
 
     private bool _changingMany;
@@ -136,14 +441,27 @@ public partial class SetupViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowsLoading));
         OnPropertyChanged(nameof(PlaylistSummary));
         OnPropertyChanged(nameof(HasStreamedVideos));
+        OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionCountText));
+        OnPropertyChanged(nameof(ConversionPending));
         ShowResumePoint();
 
         // A drag moves one row; moving just that one keeps the other rows, and the scroll, where they are.
         if (change is { Action: NotifyCollectionChangedAction.Move, NewItems: [VideoItemViewModel moved] }
             && VisibleVideos.IndexOf(moved) is >= 0 and var from)
+        {
             VisibleVideos.Move(from, Videos.Take(change.NewStartingIndex).Count(VisibleVideos.Contains));
+            StampNumbers();
+        }
         else
             ShowSearchResults();
+    }
+
+    /// <summary>Numbers the visible rows from 1, so each shows its place in the list.</summary>
+    private void StampNumbers()
+    {
+        for (var i = 0; i < VisibleVideos.Count; i++)
+            VisibleVideos[i].Number = i + 1;
     }
 
     /// <summary>The last saved setup, restored so the app opens ready to go live again.</summary>
@@ -185,6 +503,9 @@ public partial class SetupViewModel : ViewModelBase
         Volume = Math.Clamp(settings.Volume ?? Volume, 0, 100);
         ConvertAhead = settings.ConvertAhead ?? ConvertAhead;
         Resume = settings.Resume ?? Resume;
+        if (settings.ProcessedFolder is { } processedFolder && Directory.Exists(processedFolder))
+            ProcessedFolder = processedFolder;
+        LoggingEnabled = settings.LoggingEnabled ?? false;
         ShowQualityDetails = false; // Restoring the fields marks them custom; they stay folded until asked for
         // Defer source loading until after the first render, so a large cache doesn't block it.
         Dispatcher.UIThread.Post(() => _ = LoadSourcesAsync(settings), DispatcherPriority.Background);
@@ -213,12 +534,147 @@ public partial class SetupViewModel : ViewModelBase
                 tasks.Add(AddSourceAsync(folder));
 
             await Task.WhenAll(tasks);
+            RestoreCopies();
+            ApplyVideoOrder(settings.VideoOrder);
         }
         finally
         {
             _loadingSaved = false;
             LoadingChanged();
         }
+    }
+
+    /// <summary>
+    /// The saved play order as source-indexed entries: a file name within its source folder, or a
+    /// YouTube video id. Videos added by hand get source -1 with their full path or URL.
+    /// </summary>
+    internal VideoOrderEntry ToOrderEntry(VideoItemViewModel video)
+    {
+        if (video.Source is not { } source)
+            return new VideoOrderEntry(-1, video.Path);
+
+        var index = Sources.IndexOf(source);
+        if (index < 0)
+            return new VideoOrderEntry(-1, video.Path);
+
+        if (source.IsYouTube)
+            return new VideoOrderEntry(index, YouTubeIdOf(video.Path) ?? video.Path);
+
+        return new VideoOrderEntry(index, Path.GetRelativePath(source.Folder ?? "", video.Path));
+    }
+
+    /// <summary>The YouTube video id out of a watch URL, or null when the path isn't one.</summary>
+    internal static string? YouTubeIdOf(string path)
+    {
+        if (!path.Contains("youtube.com/watch", StringComparison.OrdinalIgnoreCase)
+            && !path.Contains("youtu.be/", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (Uri.TryCreate(path, UriKind.Absolute, out var uri))
+        {
+            var query = uri.Query;
+            var vStart = query.IndexOf("v=", StringComparison.Ordinal);
+            if (vStart >= 0)
+            {
+                var id = query[(vStart + 2)..].Split('&')[0];
+                if (id.Length > 0)
+                    return id;
+            }
+
+            // youtu.be/VIDEO_ID format.
+            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length > 0 && uri.Host.Contains("youtu.be", StringComparison.OrdinalIgnoreCase))
+                return segments[0];
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Rearranges the playlist into the saved play order. Videos in the saved order take their
+    /// places; ones not listed (new since the save) keep their relative order at the end; listed
+    /// ones gone from disk are simply absent. Does nothing when the order already matches.
+    /// </summary>
+    private void ApplyVideoOrder(VideoOrderEntry[]? order)
+    {
+        if (order is null || order.Length == 0 || Videos.Count < 2)
+            return;
+
+        // Resolve each entry to the full path or URL the playlist knows it by.
+        var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < order.Length; i++)
+        {
+            var full = ResolveOrderEntry(order[i]);
+            if (full is not null)
+                rank.TryAdd(full, i);
+        }
+
+        var ordered = Videos
+            .Select((video, index) => (Video: video, Index: index))
+            .OrderBy(x => rank.TryGetValue(x.Video.Path, out var r) ? r : int.MaxValue)
+            .ThenBy(x => x.Index)
+            .Select(x => x.Video)
+            .ToList();
+
+        // Already in order; nothing to do.
+        if (ordered.SequenceEqual(Videos))
+            return;
+
+        ChangeManyVideos(() =>
+        {
+            Videos.Clear();
+            foreach (var video in ordered)
+                Videos.Add(video);
+        });
+    }
+
+    /// <summary>The full path or URL an order entry refers to, or null when its source is gone.</summary>
+    internal string? ResolveOrderEntry(VideoOrderEntry entry)
+    {
+        if (entry.Source < 0 || entry.Source >= Sources.Count)
+            return entry.Source < 0 ? entry.Id : null;
+
+        var source = Sources[entry.Source];
+        if (source.IsYouTube)
+            return $"https://www.youtube.com/watch?v={entry.Id}";
+
+        return source.Folder is { } folder ? Path.Combine(folder, entry.Id) : null;
+    }
+
+    /// <summary>
+    /// Remembers the converted copies already on disk, so a cancelled or earlier run's conversion
+    /// is picked up without converting again. Called after sources load and when converting ahead
+    /// is turned on.
+    /// </summary>
+    private void RestoreCopies()
+    {
+        if (!ConvertAhead || Videos.Count is 0)
+            return;
+
+        // No valid quality (e.g. the "unchanged" preset) means no copies can match; clear them.
+        var choice = QualityChoice(out _);
+        if (choice is not { } quality)
+        {
+            _copies = new(StringComparer.Ordinal);
+            OnPropertyChanged(nameof(AllConverted));
+            OnPropertyChanged(nameof(ConversionCountText));
+            OnPropertyChanged(nameof(ConversionPending));
+            return;
+        }
+
+        var qualitySuffix = QualitySuffix(quality.Size, quality.FrameRate, quality.BitrateKbps);
+        var prepareFolder = PrepareFolder();
+        var copies = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var video in Videos)
+        {
+            var output = PreparedPath(prepareFolder, video, qualitySuffix);
+            if (File.Exists(output))
+                copies[video.Path] = output;
+        }
+
+        _copies = copies;
+        OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionCountText));
+        OnPropertyChanged(nameof(ConversionPending));
     }
 
     private bool _loadingSaved;
@@ -266,6 +722,7 @@ public partial class SetupViewModel : ViewModelBase
             Sources = [.. Sources.Select(source => source.IsYouTube
                 ? new SavedSource(null, source.IsEnabled, [.. source.Source.Excluded], source.YouTubeUrl, source.Mode, source.Name, source.Tabs, source.AutoUpdate)
                 : new SavedSource(source.Folder, source.IsEnabled, [.. source.Source.Excluded], AutoUpdate: source.AutoUpdate))],
+            VideoOrder = Videos.Count > 0 ? [.. Videos.Select(ToOrderEntry)] : null,
             SendUnchanged = unchanged,
             Resolution = resolution,
             CustomResolution = customResolution,
@@ -274,6 +731,8 @@ public partial class SetupViewModel : ViewModelBase
             Volume = Volume,
             Resume = Resume,
             ConvertAhead = ConvertAhead,
+            ProcessedFolder = IsDefaultProcessedFolder ? null : ProcessedFolder,
+            LoggingEnabled = LoggingEnabled,
             YtDlp = YtDlpPath,
         });
     }
@@ -423,6 +882,9 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty]
     private string _streamKey = "";
 
+    /// <summary>Set while a key is being loaded, so the load does not schedule a save of itself.</summary>
+    private bool _suppressKeySave;
+
     /// <summary>Whether the stream key is shown as text instead of dots.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(KeyMaskChar))]
@@ -513,6 +975,7 @@ public partial class SetupViewModel : ViewModelBase
         if (value.BitrateKbps is { } bitrate)
             BitrateText = bitrate.ToString();
         _applying = false;
+        QualityChanged();
     }
 
     /// <summary>Editing a field by hand leaves the named presets behind.</summary>
@@ -523,19 +986,48 @@ public partial class SetupViewModel : ViewModelBase
         Preset = QualityPreset.CustomPreset;
     }
 
+    /// <summary>
+    /// The quality changed, so converted copies made at the old quality no longer match. Re-scan
+    /// the disk for copies at the new quality; if there are none, going live is blocked until
+    /// the videos are converted again.
+    /// </summary>
+    private void QualityChanged()
+    {
+        if (_applying)
+            return;
+        RestoreCopies();
+    }
+
     partial void OnSelectedResolutionChanged(ResolutionOption value)
     {
         OnPropertyChanged(nameof(CustomResolution));
         MarkCustom();
+        QualityChanged();
     }
 
-    partial void OnWidthTextChanged(string value) => MarkCustom();
+    partial void OnWidthTextChanged(string value)
+    {
+        MarkCustom();
+        QualityChanged();
+    }
 
-    partial void OnHeightTextChanged(string value) => MarkCustom();
+    partial void OnHeightTextChanged(string value)
+    {
+        MarkCustom();
+        QualityChanged();
+    }
 
-    partial void OnFrameRateChanged(int value) => MarkCustom();
+    partial void OnFrameRateChanged(int value)
+    {
+        MarkCustom();
+        QualityChanged();
+    }
 
-    partial void OnBitrateTextChanged(string value) => MarkCustom();
+    partial void OnBitrateTextChanged(string value)
+    {
+        MarkCustom();
+        QualityChanged();
+    }
 
     /// <summary>How loud the stream is, from 0 to 100 %.</summary>
     [ObservableProperty]
@@ -543,6 +1035,99 @@ public partial class SetupViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _convertAhead;
+
+    partial void OnConvertAheadChanged(bool value)
+    {
+        if (value)
+            RestoreCopies();
+        OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionCountText));
+        OnPropertyChanged(nameof(ConversionPending));
+    }
+
+    /// <summary>Whether every queued video has a converted copy on disk.</summary>
+    public bool AllConverted => Videos.All(video => _copies.TryGetValue(video.Path, out var copy) && File.Exists(copy));
+
+    /// <summary>Whether converting ahead is on but videos are still unconverted, which blocks going live.</summary>
+    public bool ConversionPending => ConvertAhead && Videos.Count > 0 && !AllConverted;
+
+    /// <summary>How many queued videos are processed, out of how many are queued; null when the queue is empty.</summary>
+    public string? ConversionCountText
+    {
+        get
+        {
+            if (Videos.Count is 0)
+                return null;
+            var converted = Videos.Count(video => _copies.TryGetValue(video.Path, out var copy) && File.Exists(copy));
+            return $"{converted} of {Videos.Count} videos processed";
+        }
+    }
+
+    /// <summary>The folder videos processed ahead of time go to.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProcessedFolderDisplay))]
+    [NotifyPropertyChangedFor(nameof(IsDefaultProcessedFolder))]
+    private string _processedFolder = DiskUsage.DefaultPreparedFolder;
+
+    /// <summary>The folder logs are written to; fixed, not changeable.</summary>
+    public string LogsFolder => DiskUsage.LogsFolder;
+
+    /// <summary>Whether log files are written; off by default.</summary>
+    [ObservableProperty]
+    private bool _loggingEnabled;
+
+    /// <summary>The processing folder as shown in the interface; "Default" when it is Streamit's own.</summary>
+    public string ProcessedFolderDisplay => IsDefaultProcessedFolder ? "Default" : ProcessedFolder;
+
+    /// <summary>Whether the processing folder is Streamit's own data folder rather than one picked by hand.</summary>
+    public bool IsDefaultProcessedFolder => ProcessedFolder == DiskUsage.DefaultPreparedFolder;
+
+    partial void OnProcessedFolderChanged(string value)
+    {
+        DiskUsage.PreparedFolder = value;
+        _copies = new(StringComparer.Ordinal);
+        RestoreCopies();
+        SourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Asks the user for a folder; null when cancelled. Wired up by the view.</summary>
+    public Func<Task<string?>>? PickFolder { get; set; }
+
+    /// <summary>Opens a folder in the system's file manager. Wired up by the view.</summary>
+    public Func<string, Task>? OpenFolder { get; set; }
+
+    /// <summary>Lets the user pick a different folder for processed videos.</summary>
+    [RelayCommand]
+    private async Task PickProcessedFolderAsync()
+    {
+        if (PickFolder is not { } pick || await pick() is not { } folder)
+            return;
+        ProcessedFolder = folder;
+    }
+
+    /// <summary>Opens the processing folder in the system's file manager.</summary>
+    [RelayCommand]
+    private async Task OpenProcessedFolderAsync()
+    {
+        if (OpenFolder is not { } open)
+            return;
+        Directory.CreateDirectory(ProcessedFolder);
+        await open(ProcessedFolder);
+    }
+
+    /// <summary>Opens the logs folder in the system's file manager.</summary>
+    [RelayCommand]
+    private async Task OpenLogsFolderAsync()
+    {
+        if (OpenFolder is not { } open)
+            return;
+        Directory.CreateDirectory(LogsFolder);
+        await open(LogsFolder);
+    }
+
+    /// <summary>Returns the processing folder to Streamit's own data folder.</summary>
+    [RelayCommand]
+    private void ResetProcessedFolder() => ProcessedFolder = DiskUsage.DefaultPreparedFolder;
 
     [ObservableProperty]
     private bool _isBusy;
@@ -611,7 +1196,7 @@ public partial class SetupViewModel : ViewModelBase
         {
             var (prepared, youTube, thumbnails, logs) = await DiskUsage.MeasureAsync();
             HasPreparedVideos = prepared > 0;
-            StorageText = $"Prepared videos: {DiskUsage.Format(prepared)}"
+            StorageText = $"Processed videos: {DiskUsage.Format(prepared)}"
                 + (youTube > 0 ? $" · YouTube downloads: {DiskUsage.Format(youTube)}" : "")
                 + $" · Thumbnails: {DiskUsage.Format(thumbnails)} · Logs: {DiskUsage.Format(logs)}";
         }
@@ -628,13 +1213,21 @@ public partial class SetupViewModel : ViewModelBase
         if (IsBusy || CanClearPrepared?.Invoke() is false)
             return;
 
+        if (Confirm is { } confirm
+            && !await confirm("Delete all processed videos? They will need to be processed again before the next stream.", "Delete", true))
+            return;
+
         try
         {
             DiskUsage.ClearPrepared();
+            _copies = new(StringComparer.Ordinal);
+            OnPropertyChanged(nameof(AllConverted));
+            OnPropertyChanged(nameof(ConversionCountText));
+            OnPropertyChanged(nameof(ConversionPending));
         }
         catch (Exception e)
         {
-            Status = $"Could not clear the prepared videos: {e.Message}";
+            Status = $"Could not clear the processed videos: {e.Message}";
         }
 
         await RefreshStorageAsync();
@@ -727,6 +1320,9 @@ public partial class SetupViewModel : ViewModelBase
 
     /// <summary>New videos turned up in a ticked source; the live queue takes them too.</summary>
     public event EventHandler<IReadOnlyList<string>>? VideosFound;
+
+    /// <summary>New videos were converted ahead of time automatically; the live queue takes the copies.</summary>
+    public event EventHandler<IReadOnlyList<(string Original, string Copy)>>? VideosConverted;
 
     /// <summary>A video was excluded; the live queue drops it too.</summary>
     public event EventHandler<string>? VideoExcluded;
@@ -838,6 +1434,9 @@ public partial class SetupViewModel : ViewModelBase
 
     partial void OnStreamKeyChanged(string value)
     {
+        if (_suppressKeySave)
+            return;
+
         // Saved a moment after typing stops, so a closed app doesn't lose a key.
         _savingKey?.Cancel();
         var saving = new CancellationTokenSource();
@@ -930,19 +1529,47 @@ public partial class SetupViewModel : ViewModelBase
         ChangeManyVideos(() =>
         {
             var present = source.Videos.ToHashSet(StringComparer.Ordinal);
-            foreach (var gone in Videos.Where(video => video.Source == source && !present.Contains(video.Path)).ToList())
-                Videos.Remove(gone);
+            var queued = new HashSet<string>(StringComparer.Ordinal);
+            List<VideoItemViewModel>? gone = null;
+
+            // One pass: find videos that left the source and collect the paths already queued.
+            foreach (var video in Videos)
+            {
+                if (video.Source != source)
+                    continue;
+                if (!present.Contains(video.Path))
+                    (gone ??= []).Add(video);
+                else
+                    queued.Add(video.Path);
+            }
+
+            if (gone is not null)
+                foreach (var video in gone)
+                    Videos.Remove(video);
 
             if (!source.IsEnabled)
                 return;
 
-            var queued = Videos.Where(video => video.Source == source).Select(video => video.Path).ToHashSet(StringComparer.Ordinal);
-            var added = source.Videos.Where(video => !queued.Contains(video) && !source.Source.Excluded.Contains(video)).ToList();
-            foreach (var video in added)
-                Add(new VideoItemViewModel(video, source));
+            var added = new List<string>();
+            var addedItems = new List<VideoItemViewModel>();
+            foreach (var video in source.Videos)
+            {
+                if (queued.Contains(video) || source.Source.Excluded.Contains(video))
+                    continue;
+                var item = new VideoItemViewModel(video, source);
+                Add(item);
+                added.Add(video);
+                addedItems.Add(item);
+            }
 
             if (added.Count > 0)
+            {
                 VideosFound?.Invoke(this, added);
+                // Processing ahead, new arrivals are converted in the background so they are ready
+                // without a manual run; the live queue takes the copies when they are done.
+                if (ConvertAhead)
+                    _ = AutoConvertSafelyAsync(addedItems);
+            }
         });
 
         ShowExcluded();
@@ -1132,6 +1759,7 @@ public partial class SetupViewModel : ViewModelBase
     private void ShowSearchResults()
     {
         Filter(Videos, VisibleVideos, Search);
+        StampNumbers();
         OnPropertyChanged(nameof(PlaylistSummary));
     }
 
@@ -1166,8 +1794,8 @@ public partial class SetupViewModel : ViewModelBase
             Videos.Move(current, index);
     }
 
-    [RelayCommand(IncludeCancelCommand = true)]
-    private async Task GoLiveAsync(CancellationToken cancellationToken)
+    [RelayCommand]
+    private async Task GoLiveAsync()
     {
         Status = null;
         if (CanGoLive?.Invoke() is false)
@@ -1175,6 +1803,12 @@ public partial class SetupViewModel : ViewModelBase
         if (Videos.Count is 0)
         {
             Status = Sources.Count is 0 ? "Add a folder of videos or a YouTube channel, or drag videos in." : "Tick a source with videos in it, or drag some in.";
+            return;
+        }
+
+        if (ConversionPending)
+        {
+            Status = "Process the videos first, or untick processing ahead of time.";
             return;
         }
 
@@ -1196,77 +1830,88 @@ public partial class SetupViewModel : ViewModelBase
             && !await confirm("If this stream is a rerun, mark it as one in your Twitch dashboard once it is live.", "Go live", false))
             return;
 
+        var settings = BuildSettings();
+        if (settings is null)
+            return;
+
+        // Converted ahead, the stream plays the copies; otherwise the originals.
+        IReadOnlyList<string> videos = ConvertAhead
+            ? [.. Videos.Select(video => _copies.GetValueOrDefault(video.Path, video.Path))]
+            : [.. Videos.Select(video => video.Path)];
+
+        var playlist = new Playlist();
+        foreach (var video in videos)
+            playlist.Add(video);
+
+        // Converted ahead, the queue plays the copy of the video it left off in.
+        var resume = Resume && ResumePoint is { } last
+            ? new ResumePoint(_copies.GetValueOrDefault(last.Video, last.Video), last.Position)
+            : null;
+
+        GoLiveRequested?.Invoke(this, new GoLiveRequest(playlist, settings, Destination, StreamKey.Trim(), Converted: ConvertAhead, ytDlp, resume));
+    }
+
+    /// <summary>Cancels the running conversion.</summary>
+    [RelayCommand]
+    private void Cancel() => _converting?.Cancel();
+
+    /// <summary>Converts the queued videos ahead of time, without starting the stream.</summary>
+    [RelayCommand]
+    private async Task ConvertAsync()
+    {
+        Status = null;
+        if (IsBusy || Videos.Count is 0)
+            return;
+
+        var choice = QualityChoice(out var problem);
+        if (problem is not null)
+        {
+            Status = problem;
+            return;
+        }
+        if (choice is not { } quality)
+        {
+            Status = "Processing ahead needs a chosen quality; pick one or turn it off.";
+            return;
+        }
+
         _converting?.Cancel();
-        var converting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var converting = new CancellationTokenSource();
         _converting = converting;
 
+        // Waits for any background conversion of new arrivals to finish, so two never run at once.
+        await _convertLock.WaitAsync();
         try
         {
-            IReadOnlyList<string> videos = [.. Videos.Select(video => video.Path)];
-            var choice = QualityChoice(out var problem);
-            if (problem is not null)
-            {
-                Status = problem;
-                return;
-            }
-
-            var settings = BuildSettings();
-            if (settings is null)
-                return;
-
-            if (ConvertAhead)
-            {
-                if (choice is not { } converted)
-                {
-                    Status = "Converting ahead needs a chosen quality; pick one or turn it off.";
-                    return;
-                }
-
-                videos = await ConvertAheadAsync(converted.BitrateKbps, converted.Size, converted.FrameRate, converting.Token);
-                if (videos.Count is 0)
-                    return;
-            }
-
-            if (!ConvertAhead)
-                _copies = new(StringComparer.Ordinal);
-
-            var playlist = new Playlist();
-            foreach (var video in videos)
-                playlist.Add(video);
-
-            // Converted ahead, the queue plays the copy of the video it left off in.
-            var resume = Resume && ResumePoint is { } last
-                ? new ResumePoint(_copies.GetValueOrDefault(last.Video, last.Video), last.Position)
-                : null;
-
-            GoLiveRequested?.Invoke(this, new GoLiveRequest(playlist, settings, Destination, StreamKey.Trim(), Converted: ConvertAhead, ytDlp, resume));
+            await ConvertAheadAsync(quality.BitrateKbps, quality.Size, quality.FrameRate, converting.Token);
         }
         catch (OperationCanceledException)
         {
         }
-        catch (Exception e)
-        {
-            Status = e.Message;
-        }
         finally
         {
+            _convertLock.Release();
             IsBusy = false;
             ConversionProgress = -1;
+            _converting = null;
+            OnPropertyChanged(nameof(AllConverted));
+            OnPropertyChanged(nameof(ConversionCountText));
+            OnPropertyChanged(nameof(ConversionPending));
             _ = RefreshStorageAsync();
         }
     }
 
     /// <summary>
-    /// Converts every video into the stream's format, showing progress in the playlist, and returns
-    /// the converted copies. Videos that can't be converted are left out of the stream.
+    /// Converts every video into the stream's format, showing progress in the playlist. The converted
+    /// copies are remembered in <see cref="_copies"/>; videos that can't be converted are left out.
     /// </summary>
-    private async Task<IReadOnlyList<string>> ConvertAheadAsync(int bitrateKbps, VideoSize size, int frameRate, CancellationToken cancellationToken)
+    private async Task ConvertAheadAsync(int bitrateKbps, VideoSize size, int frameRate, CancellationToken cancellationToken)
     {
         IsBusy = true;
         if (HasStreamedVideos)
         {
-            Status = "Videos streamed straight from YouTube can't be converted ahead. Turn converting ahead off, or add the source as downloaded instead.";
-            return [];
+            Status = "Videos streamed straight from YouTube can't be processed ahead. Turn processing ahead off, or add the source as downloaded instead.";
+            return;
         }
 
         var prepareFolder = PrepareFolder();
@@ -1274,19 +1919,20 @@ public partial class SetupViewModel : ViewModelBase
                 .OfType<string>().FirstOrDefault() is { } problem)
         {
             Status = problem;
-            return [];
+            return;
         }
 
         Directory.CreateDirectory(prepareFolder);
         var profile = new ConversionProfile(size, frameRate, bitrateKbps) { Encoder = Encoder };
-        var converted = new List<string>();
+        var qualitySuffix = QualitySuffix(size, frameRate, bitrateKbps);
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
         var failed = 0;
 
         for (var i = 0; i < Videos.Count; i++)
         {
             var item = Videos[i];
-            var output = PreparedPath(prepareFolder, item);
+            var output = PreparedPath(prepareFolder, item, qualitySuffix);
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
             ConversionProgress = i * 100 / Videos.Count;
 
             try
@@ -1294,7 +1940,6 @@ public partial class SetupViewModel : ViewModelBase
                 item.State = VideoItemViewModel.PlayState.Converting;
                 await VideoConvert.ConvertAsync(item.Path, output, profile, cancellationToken);
                 item.State = VideoItemViewModel.PlayState.Ready;
-                converted.Add(output);
                 copies[item.Path] = output;
             }
             catch (InvalidOperationException)
@@ -1302,44 +1947,144 @@ public partial class SetupViewModel : ViewModelBase
                 item.State = VideoItemViewModel.PlayState.Failed;
                 failed++;
             }
+            catch (OperationCanceledException)
+            {
+                item.State = VideoItemViewModel.PlayState.Queued;
+                // Keep the copies converted so far; the next run skips files already on disk.
+                _copies = copies;
+                OnPropertyChanged(nameof(AllConverted));
+                OnPropertyChanged(nameof(ConversionCountText));
+                OnPropertyChanged(nameof(ConversionPending));
+                throw;
+            }
         }
 
         ConversionProgress = 100;
         _copies = copies;
+        OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionCountText));
+        OnPropertyChanged(nameof(ConversionPending));
         if (failed > 0)
-            Status = $"{failed} of {Videos.Count} videos could not be converted; the stream leaves them out.";
+            Status = $"{failed} of {Videos.Count} videos could not be processed; the stream leaves them out.";
+    }
 
-        return converted;
+    /// <summary>
+    /// Runs <see cref="AutoConvertNewVideosAsync"/> without letting a failure escape the
+    /// fire-and-forget call: a background conversion that throws takes nothing else down.
+    /// </summary>
+    private async Task AutoConvertSafelyAsync(List<VideoItemViewModel> items)
+    {
+        try
+        {
+            await AutoConvertNewVideosAsync(items);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Status = $"Could not process new videos: {e.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Converts newly arrived videos ahead of time, when processing ahead is on, so they are ready
+    /// without a manual run. Runs in the background; a conversion already going picks them up
+    /// instead, since it works through the whole playlist.
+    /// </summary>
+    private async Task AutoConvertNewVideosAsync(List<VideoItemViewModel> items)
+    {
+        if (!ConvertAhead || HasStreamedVideos)
+            return;
+
+        // Non-blocking: a conversion already running (manual or automatic) covers these videos too.
+        if (!await _convertLock.WaitAsync(0))
+            return;
+
+        try
+        {
+            var choice = QualityChoice(out _);
+            if (choice is not { } quality)
+                return;
+
+            var prepareFolder = PrepareFolder();
+            var qualitySuffix = QualitySuffix(quality.Size, quality.FrameRate, quality.BitrateKbps);
+            var profile = new ConversionProfile(quality.Size, quality.FrameRate, quality.BitrateKbps) { Encoder = Encoder };
+            var converted = new List<(string Original, string Copy)>();
+
+            foreach (var item in items)
+            {
+                // A manual run may have converted this one while we waited for the lock.
+                if (_copies.ContainsKey(item.Path))
+                    continue;
+
+                var output = PreparedPath(prepareFolder, item, qualitySuffix);
+                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                try
+                {
+                    item.State = VideoItemViewModel.PlayState.Converting;
+                    await VideoConvert.ConvertAsync(item.Path, output, profile, CancellationToken.None);
+                    item.State = VideoItemViewModel.PlayState.Ready;
+                    _copies[item.Path] = output;
+                    converted.Add((item.Path, output));
+                }
+                catch (InvalidOperationException)
+                {
+                    item.State = VideoItemViewModel.PlayState.Failed;
+                }
+            }
+
+            if (converted.Count > 0)
+            {
+                OnPropertyChanged(nameof(AllConverted));
+                OnPropertyChanged(nameof(ConversionCountText));
+                OnPropertyChanged(nameof(ConversionPending));
+                VideosConverted?.Invoke(this, converted);
+            }
+        }
+        finally
+        {
+            _convertLock.Release();
+        }
     }
 
     /// <summary>Videos are converted into Streamit's data folder, where they survive restarts.</summary>
     private static string PrepareFolder() => DiskUsage.PreparedFolder;
 
+    /// <summary>A short folder name for the quality a conversion was made at, so changing the
+    /// resolution, frame rate or bitrate lands in a fresh folder rather than reusing stale copies.</summary>
+    private static string QualitySuffix(VideoSize size, int frameRate, int bitrateKbps) =>
+        $"{size.Width}x{size.Height}-{frameRate}fps-{bitrateKbps}k";
+
     /// <summary>
     /// Where one video's converted copy goes inside the prepare folder: each source in a folder of its
-    /// own, named after it and told apart by its path, keeping its videos' places in it. Videos dropped
-    /// in on their own are converted under their own name.
+    /// own, named after it and told apart by its path, with a subfolder for the quality converted at,
+    /// keeping its videos' places in it. Videos dropped in on their own are converted under their own name.
     /// </summary>
-    private static string PreparedPath(string prepareFolder, VideoItemViewModel video)
+    private static string PreparedPath(string prepareFolder, VideoItemViewModel video, string qualitySuffix)
     {
         if (video.Source is not { Folder: { } folder } source)
-            return Path.ChangeExtension(Path.Combine(prepareFolder, Path.GetFileName(video.Path)), ".mp4");
+            return Path.ChangeExtension(Path.Combine(prepareFolder, qualitySuffix, Path.GetFileName(video.Path)), ".mp4");
 
         // A YouTube title can hold characters a folder name can't.
         var name = string.Concat(source.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder)))[..8].ToLowerInvariant();
-        return VideoConvert.GetPreparedPath(folder, Path.Combine(prepareFolder, $"{name}-{id}"), video.Path);
+        return VideoConvert.GetPreparedPath(folder, Path.Combine(prepareFolder, $"{name}-{id}", qualitySuffix), video.Path);
     }
 
     private async Task LoadKeyAsync()
     {
         try
         {
+            // Going through the property would trigger OnStreamKeyChanged, which schedules a
+            // save of the just-loaded value — wiping a key that failed to load with an empty one.
+            _suppressKeySave = true;
             StreamKey = await _keychain.GetAsync(Destination.ToString()) ?? "";
         }
         catch (Exception)
         {
             // A key that can't be read is just left empty.
+        }
+        finally
+        {
+            _suppressKeySave = false;
         }
     }
 
@@ -1349,6 +2094,7 @@ public partial class SetupViewModel : ViewModelBase
         {
             await Task.Delay(500, cancellationToken);
             await _keychain.SetAsync(Destination.ToString(), StreamKey, cancellationToken);
+            KeychainProblem = _keychain.Problem;
         }
         catch (OperationCanceledException)
         {

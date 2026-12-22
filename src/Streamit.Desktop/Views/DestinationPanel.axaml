@@ -12,6 +12,51 @@
             <ScrollViewer>
                 <StackPanel x:Name="PageContent" Margin="24" Spacing="26">
 
+                    <!-- The named configurations: switch between them, or manage them. -->
+                    <StackPanel Spacing="10" IsEnabled="{Binding !IsLive}">
+                        <TextBlock Classes="label" Text="Configuration" />
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                            <ComboBox ItemsSource="{Binding ProfileNames}"
+                                      SelectedItem="{Binding ActiveProfileName}"
+                                      HorizontalAlignment="Stretch"
+                                      SelectionChanged="ProfileChanged" />
+                            <Button Grid.Column="1" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="New configuration from the current setup"
+                                    Command="{Binding NewProfileCommand}">
+                                <PathIcon Width="14" Height="14" Data="M11,5 L13,5 L13,11 L19,11 L19,13 L13,13 L13,19 L11,19 L11,13 L5,13 L5,11 L11,11 Z" />
+                            </Button>
+                            <Button Grid.Column="2" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="Clone the current configuration under a new name"
+                                    Command="{Binding CloneProfileCommand}">
+                                <PathIcon Width="14" Height="14"
+                                          Data="M2,2 L2,14 L4,14 L4,4 L14,4 L14,2 Z M6,6 L6,20 L20,20 L20,6 Z" />
+                            </Button>
+                            <Button Grid.Column="3" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="Rename the current configuration"
+                                    Command="{Binding RenameProfileCommand}">
+                                <PathIcon Width="14" Height="14" Data="M3,17.25 L3,21 L6.75,21 L17.81,9.94 L14.06,6.19 Z M20.71,7.04 C21.1,6.65 21.1,6.02 20.71,5.63 L18.37,3.29 C17.98,2.9 17.35,2.9 16.96,3.29 L15.13,5.12 L18.88,8.87 Z" />
+                            </Button>
+                            <Button Grid.Column="4" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="Delete the current configuration"
+                                    Command="{Binding DeleteProfileCommand}">
+                                <PathIcon Width="14" Height="14"
+                                          Data="M7,4 L17,4 L17,6 L19,6 L19,8 L17,8 L17,20 L7,20 L7,8 L5,8 L5,6 L7,6 Z M9,10 L9,18 L11,18 L11,10 Z M13,10 L13,18 L15,18 L15,10 Z" />
+                            </Button>
+                            <Button Grid.Column="5" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="Import a configuration from a JSON file"
+                                    Command="{Binding ImportProfileCommand}">
+                                <PathIcon Width="14" Height="14"
+                                          Data="M12,3 L5,10 L9,10 L9,16 L15,16 L15,10 L19,10 Z M5,18 L19,18 L19,20 L5,20 Z" />
+                            </Button>
+                            <Button Grid.Column="6" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="Export the current configuration as a JSON file"
+                                    Command="{Binding ExportProfileCommand}">
+                                <PathIcon Width="14" Height="14"
+                                          Data="M12,21 L5,14 L9,14 L9,8 L15,8 L15,14 L19,14 Z M5,4 L19,4 L19,6 L5,6 Z" />
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+
                     <StackPanel Spacing="10">
                         <TextBlock Classes="label" Text="Destination" />
                         <Border Classes="segments">
@@ -118,7 +163,7 @@
                             </StackPanel>
                         </Grid>
                         <TextBlock Classes="secondary"
-                                   Text="Lower quality costs less upload and less CPU. Videos are converted to match as they play, unless converted ahead of time." />
+                                   Text="Lower quality costs less upload and less CPU. Videos are processed to match as they play, unless processed ahead of time." />
                     </StackPanel>
 
                     <!-- How loud the stream is; below 100 % the sound is turned down as it is sent. -->
@@ -133,13 +178,27 @@
 
                     <StackPanel Spacing="10">
                         <TextBlock Classes="label" Text="Options" />
-                        <CheckBox Content="Convert videos ahead of time" IsChecked="{Binding ConvertAhead}" />
+                        <CheckBox Content="Process videos ahead of time" IsChecked="{Binding ConvertAhead}" />
+                        <Button Classes="outline" Content="Process now" Command="{Binding ConvertCommand}"
+                                IsVisible="{Binding ConvertAhead}" IsEnabled="{Binding !IsBusy}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                ToolTip.Tip="Process the queued videos now, so going live starts straight away" />
                         <ProgressBar IsVisible="{Binding Converting}" Minimum="0" Maximum="100"
                                      Value="{Binding ConversionProgress}" Height="4" CornerRadius="2" />
-                        <TextBlock Classes="secondary" Text="{Binding StorageText}" IsVisible="{Binding StorageText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                        <Button Classes="quiet" Padding="0,2" Content="Clear prepared videos"
-                                Command="{Binding ClearPreparedCommand}"
-                                IsVisible="{Binding HasPreparedVideos}" IsEnabled="{Binding !IsBusy}" />
+                        <TextBlock Classes="secondary" TextWrapping="Wrap"
+                                   IsVisible="{Binding ConversionCountText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                   Text="{Binding ConversionCountText}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                              IsVisible="{Binding StorageText, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <TextBlock Classes="secondary" Text="{Binding StorageText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button Grid.Column="1" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                    Command="{Binding ClearPreparedCommand}"
+                                    IsVisible="{Binding HasPreparedVideos}" IsEnabled="{Binding !IsBusy}"
+                                    ToolTip.Tip="Delete all processed videos; they must be processed again">
+                                <PathIcon Width="14" Height="14"
+                                          Data="M7,4 L17,4 L17,6 L19,6 L19,8 L17,8 L17,20 L7,20 L7,8 L5,8 L5,6 L7,6 Z M9,10 L9,18 L11,18 L11,10 Z M13,10 L13,18 L15,18 L15,10 Z" />
+                            </Button>
+                        </Grid>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
@@ -171,10 +230,31 @@
                     <Button Classes="quiet" Content="Stop testing" Command="{Binding TestStreamingCancelCommand}"
                             IsVisible="{Binding IsTesting}" HorizontalAlignment="Center" />
                     <Button Classes="accent go-live" Content="{Binding GoLiveText}" Command="{Binding GoLiveCommand}"
-                            IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                            IsVisible="{Binding !IsLive}" />
-                    <Button Classes="quiet" Content="Cancel" Command="{Binding GoLiveCancelCommand}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsVisible="{Binding !IsLive}">
+                        <Button.IsEnabled>
+                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                <Binding Path="!IsBusy" />
+                                <Binding Path="!ConversionPending" />
+                            </MultiBinding>
+                        </Button.IsEnabled>
+                    </Button>
+                    <TextBlock Classes="secondary" TextWrapping="Wrap" IsVisible="{Binding ConversionPending}"
+                               Text="Process the videos first, or untick processing ahead of time." />
+                    <Button Classes="quiet" Content="Cancel" Command="{Binding CancelCommand}"
                             IsVisible="{Binding IsBusy}" HorizontalAlignment="Center" />
+
+                    <!-- Settings: the processing folder, picked by hand or Streamit's own. -->
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                        <TextBlock Classes="secondary" FontSize="12" VerticalAlignment="Center"
+                                   Text="{Binding ProcessedFolderDisplay, StringFormat='Processed videos: {0}'}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <Button Grid.Column="1" Classes="quiet" Padding="6" VerticalAlignment="Center"
+                                ToolTip.Tip="Settings" ToolTip.Placement="Top" Click="OpenSettings">
+                            <PathIcon Width="16" Height="16"
+                                      Data="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z" />
+                        </Button>
+                    </Grid>
                 </StackPanel>
             </Border>
         </Grid>

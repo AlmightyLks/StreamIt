@@ -246,6 +246,8 @@ public partial class LiveViewModel : ViewModelBase
         // The queue shows the playlist as it is, so it moves the same row; the others stay as they are.
         playlist.Move(path, index);
         Queue.Move(current, index);
+        for (var i = Math.Min(current, index); i <= Math.Max(current, index); i++)
+            Queue[i].Number = i + 1;
         MarkOnAirAndNext(_livestream?.NowPlaying?.Video);
     }
 
@@ -271,6 +273,7 @@ public partial class LiveViewModel : ViewModelBase
 
             item.IsOnAir = video == onAir;
             item.IsNext = video == next && onAir is not null;
+            item.Number = Queue.Count + 1;
             Queue.Add(item);
         }
 

@@ -60,7 +60,7 @@ var ytDlpOption = new Option<string?>("--yt-dlp")
 
 var configOption = new Option<string?>("--config")
 {
-    Description = "JSON file with folder, folders, exclude, youTube, youTubeMode, ytDlp, destination, port, bitrate, resolution, fps, prepareFolder, logFolder and twitch. Options given here win over it",
+    Description = "JSON file with folder, folders, exclude, youTube, youTubeMode, ytDlp, destination, port, bitrate, resolution, fps, prepareFolder, logFolder and twitch. Also reads a desktop app export. Options given here win over it",
 };
 
 var portOption = new Option<int?>("--port")
@@ -106,7 +106,7 @@ var fpsOption = new Option<int?>("--fps")
 
 var prepareOption = new Option<string?>("--prepare")
 {
-    Description = "Folder to convert every video into ahead of time, skipping ones already converted, and then stream instead of the originals. Without it, videos are converted just in time as they play",
+    Description = "Folder to process every video into ahead of time, skipping ones already processed, and then stream instead of the originals. Without it, videos are processed just in time as they play",
 };
 
 var logFolderOption = new Option<string?>("--log-folder")
@@ -177,7 +177,8 @@ runCommand.SetAction(async (parseResult, interrupted) =>
                 ? twitchOptions
                 : null,
         };
-        config = configPath is null ? commandLine : commandLine.Over(StreamConfig.Load(configPath));
+        DesktopConfigImport.Result? imported = null;
+        config = configPath is null ? commandLine : commandLine.Over((imported = DesktopConfigImport.LoadAuto(configPath)).Config);
 
         // The stream's format videos are converted into, with these values where the options and
         // config file left it out. Filled in before the check, so a size or frame rate alone is fine.
@@ -197,11 +198,27 @@ runCommand.SetAction(async (parseResult, interrupted) =>
                 ? "YouTube links need yt-dlp: install it, or give its path with --yt-dlp."
                 : $"yt-dlp is not at {config.YtDlp}.");
 
-        // Keys given as options win over the environment. The variables are read here, not as
-        // default values, so --help never prints a key.
+        // Keys given as options win over the environment, which wins over a desktop export's.
+        // The variables are read here, not as default values, so --help never prints a key.
+        var environmentKeys = new StreamKeys(
+            Environment.GetEnvironmentVariable(YouTubeKeyVariable),
+            Environment.GetEnvironmentVariable(TwitchKeyVariable));
+        if (imported?.StreamKey is { } importedKey)
+        {
+            environmentKeys = config.Destination switch
+            {
+                StreamPlatform.YouTube => new(environmentKeys.YouTube ?? importedKey, environmentKeys.Twitch),
+                StreamPlatform.Twitch => new(environmentKeys.YouTube, environmentKeys.Twitch ?? importedKey),
+                _ => environmentKeys,
+            };
+        }
         destination = config.CreateDestination(
             new(parseResult.GetValue(youTubeKeyOption), parseResult.GetValue(twitchKeyOption)),
-            new(Environment.GetEnvironmentVariable(YouTubeKeyVariable), Environment.GetEnvironmentVariable(TwitchKeyVariable)));
+            environmentKeys);
+
+        // A Twitch sign-in carried by a desktop export is kept for the channel updater.
+        if (imported?.TwitchSignIn is { } signIn)
+            await TwitchCommands.SignInFile.SaveAsync(signIn, cancellationToken);
     }
     catch (InvalidDataException e)
     {
@@ -348,7 +365,7 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             streamed = [.. sources];
             foreach (var source in sources)
                 Watch(source, null);
-            log.Information("Video: converted just in time at {BitrateKbps} kbit/s, {Size}, {FrameRate}",
+            log.Information("Video: processed just in time at {BitrateKbps} kbit/s, {Size}, {FrameRate}",
                 profile.BitrateKbps, profile.Resolution.ToString(), $"{profile.FrameRate} fps");
         }
         else
@@ -359,9 +376,9 @@ runCommand.SetAction(async (parseResult, interrupted) =>
             var preparedSources = new List<FolderSource>();
             for (var i = 0; i < sources.Count; i++)
             {
-                log.Information("Converting videos in {Folder} into {Prepared}", sources[i].Path, outputs[i]);
+                log.Information("Processing videos in {Folder} into {Prepared}", sources[i].Path, outputs[i]);
                 var result = await VideoConvert.PrepareAsync(sources[i], outputs[i], profile, WriteEntry, cancellationToken);
-                log.Information(result.Converted is 0 ? "Every video was converted already." : "Converted {Count} videos.", result.Converted);
+                log.Information(result.Converted is 0 ? "Every video was processed already." : "Processed {Count} videos.", result.Converted);
                 preparedSources.Add(result.Source);
 
                 // New videos are converted once they land, and the converted copy joins the stream.

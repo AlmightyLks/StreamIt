@@ -23,12 +23,16 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        // The last window size, so the app opens the way it was left.
-        if (settings is { Width: { } width, Height: { } height })
+        // The last window size, so the app opens the way it was left. Kept in its own file,
+        // apart from the configuration.
+        if (WindowGeometry.Load() is { } geometry)
         {
-            Width = width;
-            Height = height;
-            if (settings.Maximized is true)
+            if (geometry.Width is { } width && geometry.Height is { } height)
+            {
+                Width = width;
+                Height = height;
+            }
+            if (geometry.Maximized is true)
                 WindowState = WindowState.Maximized;
         }
 
@@ -79,6 +83,9 @@ public partial class MainWindow : Window
         vm.Setup.Twitch.Changed += (_, _) => SaveSettings();
         live.PropertyChanged += (_, args) =>
         {
+            if (args.PropertyName == nameof(LiveViewModel.IsStreaming))
+                AdjustLiveRow(live.IsStreaming);
+
             if (args.PropertyName is not nameof(LiveViewModel.Health))
                 return;
 
@@ -94,6 +101,22 @@ public partial class MainWindow : Window
                 });
             }
         };
+
+        AdjustLiveRow(live.IsStreaming);
+    }
+
+    /// <summary>
+    /// While streaming, the live section shares the left column with the sources and the splitter
+    /// between them resizes both; when not, it collapses to its header and the sources take the rest.
+    /// </summary>
+    private void AdjustLiveRow(bool isStreaming)
+    {
+        if (LeftColumn is null || LeftColumn.RowDefinitions.Count < 3)
+            return;
+
+        LeftColumn.RowDefinitions[0].Height = isStreaming
+            ? new GridLength(2, GridUnitType.Star)
+            : GridLength.Auto;
     }
 
     /// <summary>Saves the window size and the setup, so the next run starts from here.</summary>
@@ -132,13 +155,14 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel vm)
             return;
 
-        var settings = vm.Setup.Capture() with
+        vm.Setup.Capture().Save();
+        vm.Setup.SaveActiveProfile();
+        new WindowGeometry
         {
             Width = Width,
             Height = Height,
             Maximized = WindowState is WindowState.Maximized,
-        };
-        settings.Save();
+        }.Save();
     }
 
     private static WindowIcon MakeIcon(Color color)

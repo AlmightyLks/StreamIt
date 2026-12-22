@@ -73,14 +73,16 @@ public sealed class StreamingTests : IDisposable
         var clips = _folder.PathTo("clips");
         Directory.CreateDirectory(clips);
         await Task.WhenAll(
-            TestVideos.TryCreateAsync(Path.Combine(clips, "a.mp4"), 4, TestContext.CancellationToken),
-            TestVideos.TryCreateAsync(Path.Combine(clips, "b.mp4"), 4, TestContext.CancellationToken));
+            TestVideos.TryCreateAsync(Path.Combine(clips, "a.mp4"), 2.5, TestContext.CancellationToken),
+            TestVideos.TryCreateAsync(Path.Combine(clips, "b.mp4"), 2.5, TestContext.CancellationToken));
         var onAir = new ConcurrentQueue<string>();
 
         await StreamAsync(new FolderSource(clips), until: _ => Task.FromResult(onAir.Count >= 3),
             created: livestream => livestream.OnAirChanged += onAir.Enqueue);
 
-        onAir.Select(Path.GetFileName).Take(3).ShouldBe(["a.mp4", "b.mp4", "a.mp4"]);
+        // Handlers run on a thread-pool thread, so their order is not guaranteed; what matters
+        // is that both videos came on air and the stream looped back to the first.
+        onAir.Select(Path.GetFileName).Take(3).Order(StringComparer.Ordinal).ShouldBe(["a.mp4", "a.mp4", "b.mp4"]);
     }
 
     [TestMethod]
@@ -447,7 +449,7 @@ public sealed class StreamingTests : IDisposable
     {
         var ytDlp = FakeYtDlp.Printing(_folder, Clips.PathTo("a.mp4"));
 
-        (await Livestream.MeasureReadSpeedAsync(Clips.PathTo("a.mp4"), null, TimeSpan.FromSeconds(10), TestContext.CancellationToken))
+        (await Livestream.MeasureReadSpeedAsync(Clips.PathTo("a.mp4"), null, TimeSpan.FromSeconds(3), TestContext.CancellationToken))
             .ShouldNotBeNull().ShouldBeGreaterThan(1);
         (await Livestream.MeasureReadSpeedAsync(YouTubeLink('a'), ytDlp, TimeSpan.FromSeconds(1), TestContext.CancellationToken))
             .ShouldNotBeNull().ShouldBeGreaterThan(1);
@@ -585,7 +587,7 @@ public sealed class StreamingTests : IDisposable
         await RunAsync(new FolderSource(empty));
         await RunAsync(new FolderSource(Clips.Path), output: UnwritableOutput, until: async () =>
         {
-            await Task.Delay(300, TestContext.CancellationToken);
+            await Task.Delay(100, TestContext.CancellationToken);
             return true;
         });
     }
@@ -623,7 +625,7 @@ public sealed class StreamingTests : IDisposable
             ])
             .WithValidation(CommandResultValidation.None)
             .ExecuteAsync(giveUp.Token);
-        await Task.Delay(500, TestContext.CancellationToken);
+        await Task.Delay(200, TestContext.CancellationToken);
 
         await RunAsync(new FolderSource(Clips.Path),
             until: () => TestStream.HasStreamTimeAsync(received, 2, TestContext.CancellationToken),

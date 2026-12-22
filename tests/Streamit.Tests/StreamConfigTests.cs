@@ -2,6 +2,8 @@ using System.Text.Json;
 using Shouldly;
 using Streamit.Engine;
 using Streamit.Engine.Destinations;
+using Streamit.Engine.Twitch;
+using Streamit.Engine.YouTube;
 using Streamit.Tests.Helpers;
 
 namespace Streamit.Tests;
@@ -218,6 +220,297 @@ public sealed class StreamConfigTests : IDisposable
         Should.Throw<InvalidDataException>(() => new StreamConfig { Destination = StreamPlatform.Twitch }.CreateDestination(none, none)).Message.ShouldContain("Twitch");
         Should.Throw<InvalidDataException>(() => new StreamConfig { Destination = StreamPlatform.YouTube }.CreateDestination(none, none)).Message.ShouldContain("YouTube");
         both.ToString().ShouldNotContain("yt");
+    }
+
+    [TestMethod]
+    public void DesktopImport_ReadsDesktopExport_ConvertsToStreamConfig()
+    {
+        var path = _folder.PathTo("desktop-export.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Twitch",
+              "sources": [
+                { "folder": "videos", "enabled": true, "excluded": ["videos/bad.mp4"] },
+                { "folder": null, "enabled": true, "excluded": [], "youTube": "https://youtube.com/@chan", "mode": "Download" },
+                { "folder": "disabled", "enabled": false, "excluded": [] }
+              ],
+              "videoOrder": ["videos/a.mp4"],
+              "sendUnchanged": false,
+              "resolution": "1920x1080",
+              "frameRate": 60,
+              "bitrateKbps": 6000,
+              "volume": 80,
+              "resume": true,
+              "convertAhead": true,
+              "processedFolder": "processed",
+              "loggingEnabled": true,
+              "ytDlp": "tools/yt-dlp",
+              "twitchTitle": "[24/7] {video}",
+              "twitchChangeTitle": true,
+              "twitchChangeCategory": true,
+              "twitchYouTubeGames": false,
+              "twitchFallback": { "id": "123", "name": "Always On" },
+              "twitchVideoCategories": { "videos/a.mp4": { "id": "456", "name": "Gaming" } }
+            }
+            """);
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeTrue();
+        var result = DesktopConfigImport.Load(path);
+
+        result.Config.Destination.ShouldBe(StreamPlatform.Twitch);
+        result.Config.Folders.ShouldBe([Path.Combine(_folder.Path, "videos")]);
+        result.Config.YouTube.ShouldBe(["https://youtube.com/@chan"]);
+        result.Config.YouTubeMode.ShouldBe(YouTubeMode.Download);
+        result.Config.Exclude.ShouldBe([Path.Combine(_folder.Path, "videos", "bad.mp4")]);
+        result.Config.Bitrate.ShouldBe(6000);
+        result.Config.Resolution.ShouldBe(new VideoSize(1920, 1080));
+        result.Config.Fps.ShouldBe(60);
+        result.Config.PrepareFolder.ShouldBe(Path.Combine(_folder.Path, "processed"));
+        result.Config.YtDlp.ShouldBe(Path.Combine(_folder.Path, "tools", "yt-dlp"));
+        result.Config.Twitch?.Title.ShouldBe("[24/7] {video}");
+        result.Config.Twitch?.Category.ShouldBe("Always On");
+        result.Config.Twitch?.YouTubeGames.ShouldBe(false);
+        result.Config.Twitch?.Categories.ShouldNotBeNull();
+        result.Config.Twitch!.Categories!.ShouldContainKey(Path.Combine(_folder.Path, "videos", "a.mp4"));
+    }
+
+    [TestMethod]
+    public void DesktopImport_SentUnchanged_DropsQualityFields()
+    {
+        var path = _folder.PathTo("desktop-unchanged.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Local",
+              "sources": [{ "folder": "videos", "enabled": true, "excluded": [] }],
+              "sendUnchanged": true,
+              "resolution": "1920x1080",
+              "frameRate": 60,
+              "bitrateKbps": 6000
+            }
+            """);
+
+        var result = DesktopConfigImport.Load(path);
+
+        result.Config.Bitrate.ShouldBeNull();
+        result.Config.Resolution.ShouldBeNull();
+        result.Config.Fps.ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void DesktopImport_NativeCliFormat_NotDetectedAsDesktop()
+    {
+        var path = _folder.PathTo("native.json");
+        File.WriteAllText(path, """{ "folders": ["videos"], "bitrate": 6000 }""");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_SecretsInExport_AreReturned()
+    {
+        var path = _folder.PathTo("desktop-secrets.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Twitch",
+              "sources": [{ "folder": "videos", "enabled": true, "excluded": [] }],
+              "secrets": {
+                "streamKey": "live_123456789",
+                "twitchSignIn": {
+                  "accessToken": "oauth:abc123",
+                  "expiresAt": "2026-06-01T00:00:00Z",
+                  "refreshToken": "refresh456",
+                  "userId": "12345",
+                  "login": "almightyiks",
+                  "displayName": "AlmightyIks"
+                }
+              }
+            }
+            """);
+
+        var result = DesktopConfigImport.Load(path);
+
+        result.StreamKey.ShouldBe("live_123456789");
+        result.TwitchSignIn.ShouldNotBeNull();
+        result.TwitchSignIn.AccessToken.ShouldBe("oauth:abc123");
+        result.TwitchSignIn.RefreshToken.ShouldBe("refresh456");
+        result.TwitchSignIn.Login.ShouldBe("almightyiks");
+    }
+
+    [TestMethod]
+    public void DesktopImport_NoSecretsInExport_ReturnsNullSecrets()
+    {
+        var path = _folder.PathTo("desktop-no-secrets.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Twitch",
+              "sources": [{ "folder": "videos", "enabled": true, "excluded": [] }]
+            }
+            """);
+
+        var result = DesktopConfigImport.Load(path);
+
+        result.StreamKey.ShouldBeNull();
+        result.TwitchSignIn.ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void DesktopImport_LoadAuto_NativeFormat_ReturnsNullSecrets()
+    {
+        var path = _folder.PathTo("native.json");
+        File.WriteAllText(path, """{ "folders": ["videos"], "bitrate": 6000 }""");
+
+        var result = DesktopConfigImport.LoadAuto(path);
+
+        result.StreamKey.ShouldBeNull();
+        result.TwitchSignIn.ShouldBeNull();
+        result.Config.Bitrate.ShouldBe(6000);
+    }
+
+    [TestMethod]
+    public void DesktopImport_MalformedJson_ThrowsInvalidData()
+    {
+        var path = _folder.PathTo("malformed.json");
+        File.WriteAllText(path, "{ not valid json !!!");
+
+        Should.Throw<InvalidDataException>(() => DesktopConfigImport.Load(path));
+    }
+
+    [TestMethod]
+    public void DesktopImport_MissingFile_ThrowsInvalidData()
+    {
+        var path = _folder.PathTo("does-not-exist.json");
+
+        Should.Throw<InvalidDataException>(() => DesktopConfigImport.Load(path));
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_MalformedJson_ReturnsFalse()
+    {
+        var path = _folder.PathTo("malformed.json");
+        File.WriteAllText(path, "{ not valid json !!!");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_MissingFile_ReturnsFalse()
+    {
+        var path = _folder.PathTo("does-not-exist.json");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_LoadAuto_MissingFile_ThrowsInvalidData()
+    {
+        var path = _folder.PathTo("does-not-exist.json");
+
+        Should.Throw<InvalidDataException>(() => DesktopConfigImport.LoadAuto(path));
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_JsonArray_ReturnsFalse()
+    {
+        var path = _folder.PathTo("array.json");
+        File.WriteAllText(path, """["videos", "more"]""");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_TruncatedAfterPropertyName_ReturnsFalse()
+    {
+        var path = _folder.PathTo("truncated.json");
+        File.WriteAllText(path, """{"folder":""");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_TruncatedBeforeEndObject_ReturnsFalse()
+    {
+        var path = _folder.PathTo("truncated.json");
+        File.WriteAllText(path, """{"folder": "videos"}""".TrimEnd('}'));
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void DesktopImport_IsDesktopFormat_EmptySources_ReturnsTrue()
+    {
+        var path = _folder.PathTo("empty-sources.json");
+        File.WriteAllText(path, """{ "destination": "Twitch", "sources": [] }""");
+
+        DesktopConfigImport.IsDesktopFormat(path).ShouldBeTrue();
+    }
+
+    [TestMethod]
+    public void DesktopImport_EmptySources_LoadsAsDesktopFormat()
+    {
+        var path = _folder.PathTo("empty-sources.json");
+        File.WriteAllText(path, """{ "destination": "Twitch", "sources": [] }""");
+
+        var result = DesktopConfigImport.LoadAuto(path);
+
+        result.Config.Destination.ShouldBe(StreamPlatform.Twitch);
+        result.Config.Folders.ShouldBeNull();
+        result.StreamKey.ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void DesktopImport_ExcludedWithEmptyString_SkipsNullResolution()
+    {
+        var path = _folder.PathTo("empty-excluded.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Local",
+              "sources": [{ "folder": "videos", "enabled": true, "excluded": ["", "videos/bad.mp4"] }]
+            }
+            """);
+
+        var result = DesktopConfigImport.Load(path);
+
+        // The empty string resolves to null and is filtered out; only the valid path remains.
+        result.Config.Exclude.ShouldBe([Path.Combine(_folder.Path, "videos", "bad.mp4")]);
+    }
+
+    [TestMethod]
+    public void DesktopImport_JsonNull_ThrowsInvalidData()
+    {
+        var path = _folder.PathTo("null.json");
+        File.WriteAllText(path, "null");
+
+        Should.Throw<InvalidDataException>(() => DesktopConfigImport.Load(path));
+    }
+
+    [TestMethod]
+    public void DesktopImport_NoSourcesField_TreatedAsEmpty()
+    {
+        var path = _folder.PathTo("no-sources.json");
+        File.WriteAllText(path, """{ "destination": "Local", "bitrateKbps": 6000 }""");
+
+        var result = DesktopConfigImport.Load(path);
+
+        result.Config.Folders.ShouldBeNull();
+        result.Config.YouTube.ShouldBeNull();
+        result.Config.Bitrate.ShouldBe(6000);
+    }
+
+    [TestMethod]
+    public void DesktopImport_InvalidResolution_Ignored()
+    {
+        var path = _folder.PathTo("bad-resolution.json");
+        File.WriteAllText(path, """
+            {
+              "destination": "Local",
+              "sources": [{ "folder": "videos", "enabled": true, "excluded": [] }],
+              "resolution": "not-a-size"
+            }
+            """);
+
+        var result = DesktopConfigImport.Load(path);
+
+        result.Config.Resolution.ShouldBeNull();
     }
 
     private StreamConfig Load(string json)
