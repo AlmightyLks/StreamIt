@@ -442,6 +442,7 @@ public partial class SetupViewModel : ViewModelBase
         OnPropertyChanged(nameof(PlaylistSummary));
         OnPropertyChanged(nameof(HasStreamedVideos));
         OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionCountText));
         OnPropertyChanged(nameof(ConversionPending));
         ShowResumePoint();
 
@@ -655,6 +656,7 @@ public partial class SetupViewModel : ViewModelBase
         {
             _copies = new(StringComparer.Ordinal);
             OnPropertyChanged(nameof(AllConverted));
+            OnPropertyChanged(nameof(ConversionCountText));
             OnPropertyChanged(nameof(ConversionPending));
             return;
         }
@@ -671,6 +673,7 @@ public partial class SetupViewModel : ViewModelBase
 
         _copies = copies;
         OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionCountText));
         OnPropertyChanged(nameof(ConversionPending));
     }
 
@@ -879,6 +882,9 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty]
     private string _streamKey = "";
 
+    /// <summary>Set while a key is being loaded, so the load does not schedule a save of itself.</summary>
+    private bool _suppressKeySave;
+
     /// <summary>Whether the stream key is shown as text instead of dots.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(KeyMaskChar))]
@@ -1035,6 +1041,7 @@ public partial class SetupViewModel : ViewModelBase
         if (value)
             RestoreCopies();
         OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionCountText));
         OnPropertyChanged(nameof(ConversionPending));
     }
 
@@ -1043,6 +1050,18 @@ public partial class SetupViewModel : ViewModelBase
 
     /// <summary>Whether converting ahead is on but videos are still unconverted, which blocks going live.</summary>
     public bool ConversionPending => ConvertAhead && Videos.Count > 0 && !AllConverted;
+
+    /// <summary>How many queued videos are processed, out of how many are queued; null when the queue is empty.</summary>
+    public string? ConversionCountText
+    {
+        get
+        {
+            if (Videos.Count is 0)
+                return null;
+            var converted = Videos.Count(video => _copies.TryGetValue(video.Path, out var copy) && File.Exists(copy));
+            return $"{converted} of {Videos.Count} videos processed";
+        }
+    }
 
     /// <summary>The folder videos processed ahead of time go to.</summary>
     [ObservableProperty]
@@ -1203,6 +1222,7 @@ public partial class SetupViewModel : ViewModelBase
             DiskUsage.ClearPrepared();
             _copies = new(StringComparer.Ordinal);
             OnPropertyChanged(nameof(AllConverted));
+            OnPropertyChanged(nameof(ConversionCountText));
             OnPropertyChanged(nameof(ConversionPending));
         }
         catch (Exception e)
@@ -1414,6 +1434,9 @@ public partial class SetupViewModel : ViewModelBase
 
     partial void OnStreamKeyChanged(string value)
     {
+        if (_suppressKeySave)
+            return;
+
         // Saved a moment after typing stops, so a closed app doesn't lose a key.
         _savingKey?.Cancel();
         var saving = new CancellationTokenSource();
@@ -1872,6 +1895,7 @@ public partial class SetupViewModel : ViewModelBase
             ConversionProgress = -1;
             _converting = null;
             OnPropertyChanged(nameof(AllConverted));
+            OnPropertyChanged(nameof(ConversionCountText));
             OnPropertyChanged(nameof(ConversionPending));
             _ = RefreshStorageAsync();
         }
@@ -1929,6 +1953,7 @@ public partial class SetupViewModel : ViewModelBase
                 // Keep the copies converted so far; the next run skips files already on disk.
                 _copies = copies;
                 OnPropertyChanged(nameof(AllConverted));
+                OnPropertyChanged(nameof(ConversionCountText));
                 OnPropertyChanged(nameof(ConversionPending));
                 throw;
             }
@@ -1937,6 +1962,7 @@ public partial class SetupViewModel : ViewModelBase
         ConversionProgress = 100;
         _copies = copies;
         OnPropertyChanged(nameof(AllConverted));
+        OnPropertyChanged(nameof(ConversionCountText));
         OnPropertyChanged(nameof(ConversionPending));
         if (failed > 0)
             Status = $"{failed} of {Videos.Count} videos could not be processed; the stream leaves them out.";
@@ -2008,6 +2034,7 @@ public partial class SetupViewModel : ViewModelBase
             if (converted.Count > 0)
             {
                 OnPropertyChanged(nameof(AllConverted));
+                OnPropertyChanged(nameof(ConversionCountText));
                 OnPropertyChanged(nameof(ConversionPending));
                 VideosConverted?.Invoke(this, converted);
             }
@@ -2046,11 +2073,18 @@ public partial class SetupViewModel : ViewModelBase
     {
         try
         {
+            // Going through the property would trigger OnStreamKeyChanged, which schedules a
+            // save of the just-loaded value — wiping a key that failed to load with an empty one.
+            _suppressKeySave = true;
             StreamKey = await _keychain.GetAsync(Destination.ToString()) ?? "";
         }
         catch (Exception)
         {
             // A key that can't be read is just left empty.
+        }
+        finally
+        {
+            _suppressKeySave = false;
         }
     }
 
@@ -2060,6 +2094,7 @@ public partial class SetupViewModel : ViewModelBase
         {
             await Task.Delay(500, cancellationToken);
             await _keychain.SetAsync(Destination.ToString(), StreamKey, cancellationToken);
+            KeychainProblem = _keychain.Problem;
         }
         catch (OperationCanceledException)
         {

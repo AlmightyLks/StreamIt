@@ -13,7 +13,7 @@ public sealed class Keychain
     private readonly ILatchkey _store;
 
     /// <summary>Why keys can't be saved for good, or null when the system's store is in use.</summary>
-    public string? Problem { get; }
+    public string? Problem { get; private set; }
 
     public Keychain()
     {
@@ -54,7 +54,7 @@ public sealed class Keychain
     {
         try
         {
-            return await _store.GetAsync(Entry(name), cancellationToken);
+            return await _store.GetAsync(name, cancellationToken);
         }
         catch (LatchkeyException)
         {
@@ -67,11 +67,12 @@ public sealed class Keychain
     {
         try
         {
-            await _store.SetAsync(Entry(name), secret, cancellationToken);
+            await _store.SetAsync(name, secret, cancellationToken);
+            Problem = null;
         }
-        catch (LatchkeyException)
+        catch (LatchkeyException e)
         {
-            // Without a store the key only lives in memory; the UI says so through Problem.
+            Problem = $"Could not save the key ({e.Message}). It stays in the field for this session only.";
         }
     }
 
@@ -80,7 +81,7 @@ public sealed class Keychain
     {
         try
         {
-            await _store.DeleteAsync(Entry(name), cancellationToken);
+            await _store.DeleteAsync(name, cancellationToken);
         }
         catch (LatchkeyException)
         {
@@ -88,6 +89,4 @@ public sealed class Keychain
     }
 
     private static string KeyName(string platform) => $"{platform}.stream-key";
-
-    private static string Entry(string name) => $"{ServiceName}.{name}";
 }
