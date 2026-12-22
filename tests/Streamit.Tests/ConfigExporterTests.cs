@@ -185,7 +185,7 @@ public sealed class ConfigExporterTests : IDisposable
     [TestMethod]
     public async Task CreateAsync_WithSecrets_IncludesStreamKeyAndSignIn()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var signIn = new TwitchSignIn(
             AccessToken: "oauth:abc",
             ExpiresAt: DateTimeOffset.UtcNow.AddHours(1),

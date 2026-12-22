@@ -1,5 +1,6 @@
 using Shouldly;
 using Streamit.Desktop.Services;
+using Streamit.Tests.Helpers;
 
 namespace Streamit.Tests;
 
@@ -9,7 +10,7 @@ public sealed class KeychainTests
     [TestMethod]
     public async Task SetThenGet_RoundTrips()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var key = $"test-{Guid.NewGuid():N}";
 
         await keychain.SetSecretAsync(key, "secret-value");
@@ -33,7 +34,7 @@ public sealed class KeychainTests
     [TestMethod]
     public async Task Delete_ThenGet_ReturnsNull()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var key = $"test-{Guid.NewGuid():N}";
 
         await keychain.SetSecretAsync(key, "value");
@@ -54,7 +55,7 @@ public sealed class KeychainTests
     [TestMethod]
     public async Task Set_Upserts_ExistingKey()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var key = $"test-{Guid.NewGuid():N}";
 
         await keychain.SetSecretAsync(key, "first");
@@ -69,7 +70,7 @@ public sealed class KeychainTests
     [TestMethod]
     public async Task PlatformKey_UsesStreamKeySuffix()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
 
         await keychain.SetAsync("Twitch", "twitch-key-value");
         var viaPlatform = await keychain.GetAsync("Twitch");
@@ -84,7 +85,7 @@ public sealed class KeychainTests
     [TestMethod]
     public async Task DeletePlatform_RemovesStreamKey()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
 
         await keychain.SetAsync("YouTube", "yt-key");
         await keychain.DeleteAsync("YouTube");
@@ -96,7 +97,7 @@ public sealed class KeychainTests
     [TestMethod]
     public async Task EmptySecret_RoundTrips()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var key = $"test-{Guid.NewGuid():N}";
 
         await keychain.SetSecretAsync(key, "");
@@ -110,7 +111,7 @@ public sealed class KeychainTests
     [TestMethod]
     public async Task UnicodeSecret_RoundTrips()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var key = $"test-{Guid.NewGuid():N}";
         const string value = "sëcrët-🔑-日本語";
 
@@ -125,7 +126,7 @@ public sealed class KeychainTests
     [TestMethod]
     public async Task LongSecret_RoundTrips()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var key = $"test-{Guid.NewGuid():N}";
         var value = new string('x', 2000);
 

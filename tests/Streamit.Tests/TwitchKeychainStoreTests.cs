@@ -1,6 +1,7 @@
 using Shouldly;
 using Streamit.Desktop.Services;
 using Streamit.Engine.Twitch;
+using Streamit.Tests.Helpers;
 
 namespace Streamit.Tests;
 
@@ -18,7 +19,7 @@ public sealed class TwitchKeychainStoreTests
     [TestMethod]
     public async Task SaveThenLoad_RoundTrips()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var store = new TwitchKeychainStore(keychain);
         var signIn = CreateSignIn();
 
@@ -37,7 +38,7 @@ public sealed class TwitchKeychainStoreTests
     [TestMethod]
     public async Task Load_NoSignIn_ReturnsNull()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var store = new TwitchKeychainStore(keychain);
 
         // Ensure it's cleared first.
@@ -51,7 +52,7 @@ public sealed class TwitchKeychainStoreTests
     [TestMethod]
     public async Task Delete_RemovesSignIn()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var store = new TwitchKeychainStore(keychain);
 
         await store.SaveAsync(CreateSignIn(), CancellationToken.None);
@@ -64,7 +65,7 @@ public sealed class TwitchKeychainStoreTests
     [TestMethod]
     public async Task Save_Upserts_ExistingSignIn()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var store = new TwitchKeychainStore(keychain);
 
         var first = CreateSignIn() with { AccessToken = "oauth:first" };
@@ -82,7 +83,7 @@ public sealed class TwitchKeychainStoreTests
     [TestMethod]
     public async Task LockAsync_ReturnsDisposable()
     {
-        var keychain = new Keychain();
+        var keychain = await TestKeychain.UsableAsync();
         var store = new TwitchKeychainStore(keychain);
 
         var lockHandle = await store.LockAsync(CancellationToken.None);
